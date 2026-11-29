@@ -5,6 +5,7 @@ import app.pol.core.ext.FilesExtension
 import app.pol.ext.FilesFeature
 import android.os.SystemClock
 import android.util.Log
+import app.pol.CrashTrap
 import app.pol.PolApp
 import app.pol.adb.Adb
 import app.pol.audio.AudioRestart
@@ -190,9 +191,12 @@ class Hub(private val app: PolApp) : ConnectionListener {
     fun transcriptHashFor(link: ExtensionLink): ByteArray? =
         extLinks.entries.firstOrNull { it.value === link }?.key?.transcriptHash
 
-    /** File transfer (x.tether.files): the feature around the registered extension (offers, stores, progress). */
-    val filesFeature: FilesFeature = FilesFeature(app, this,
-        extensions.extensions.filterIsInstance<FilesExtension>().single())
+    /** File transfer (x.tether.files): the feature around the registered extension (offers, stores, progress).
+     *  Lazy on purpose: built on first use (a file message, the files card), never during process start —
+     *  a registration surprise must not be able to take the whole app down before it can even open. */
+    val filesFeature: FilesFeature by lazy {
+        FilesFeature(app, this, extensions.extensions.filterIsInstance<FilesExtension>().single())
+    }
 
     /** A connection as the extensions see it. Unsolicited extension messages follow the broadcast rules (test isolation). */
     private fun ext(c: Connection): ExtensionLink = extLinks.getOrPut(c) {
@@ -218,7 +222,11 @@ class Hub(private val app: PolApp) : ConnectionListener {
     /** Once per process: a recreated LinkService must not add a second set of listeners and timers. */
     fun startBackground() {
         if (!started.compareAndSet(false, true)) return
-        applyFeatures(announce = false)   // the panel state gates the proxy before its refresh loop starts
+        // The panel state gates the proxy before its refresh loop starts. Guarded: the feature layer is
+        // not the link — if applying it fails, the failure is recorded (CrashTrap) and everything else
+        // in this method still runs, so pairing and calls keep working exactly as the base build's.
+        runCatching { applyFeatures(announce = false) }
+            .onFailure { CrashTrap.record("hub.startBackground/applyFeatures", it) }
         extensions.start()
         helper.listen()
         helper.onChange = { refresh(); bg { pushStatus() } }

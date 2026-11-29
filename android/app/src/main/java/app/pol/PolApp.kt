@@ -26,6 +26,9 @@ class PolApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // First of all: if anything in this process dies, its stack trace lands in Pol-crash.txt
+        // (Download folder / app files), readable without opening the app (see CrashTrap).
+        CrashTrap.install(this)
         keys = Keys(this)
         sms = SmsRepo(this)
         contacts = ContactsRepo(this)

@@ -66,6 +66,10 @@ object PhoneReport {
             for (i in 0 until a.length()) appLog += a.optString(i)
         }
         r.log("App log", appLog)
+        // Crashes and guarded startup failures (CrashTrap): present only when the trap caught something.
+        app.pol.CrashTrap.read(app)?.let { crashes ->
+            r.log("Crash log (Pol-crash.txt)", crashes.lines().filter { it.isNotBlank() })
+        }
         return r
     }
 

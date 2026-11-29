@@ -29,6 +29,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import app.pol.R
+import app.pol.CrashTrap
 import app.pol.PolApp
 import app.pol.adb.Adb
 import app.pol.adb.ConnectOrder
@@ -69,7 +70,12 @@ class MainActivity : Activity() {
         if (missingPerms().isEmpty()) LinkService.start(this) else requestPermissions(missingPerms(), 1)
         // First launch with setup still missing: open the per-brand setup guide once (docs/SETUP-WIZARD.md).
         // It stays re-openable from the Setup card, whose status row keeps count until everything passes.
-        if (!app.prefs.getBoolean(PREF_WIZARD_OFFERED, false) && SetupWizard.remaining(this, app) > 0) {
+        // Guarded: the step checks read system state (roles, the helper, adb) — a surprise there must
+        // not keep the app from opening; the failure is recorded (CrashTrap) and the guide just stays shut.
+        val offerWizard = runCatching {
+            !app.prefs.getBoolean(PREF_WIZARD_OFFERED, false) && SetupWizard.remaining(this, app) > 0
+        }.getOrElse { CrashTrap.record("mainActivity.wizardCheck", it); false }
+        if (offerWizard) {
             wizardOpen = true
             app.prefs.edit().putBoolean(PREF_WIZARD_OFFERED, true).apply()
         }
@@ -106,7 +112,30 @@ class MainActivity : Activity() {
 
     private fun missingPerms() = perms.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }.toTypedArray()
 
+    /** Every screen rebuild goes through here: if building the screen fails, the failure is recorded
+     *  (CrashTrap, Pol-crash.txt) and a minimal fallback screen is shown instead of the app dying. */
     private fun render() {
+        try { renderAll() }
+        catch (t: Throwable) {
+            CrashTrap.record("mainActivity.render", t)
+            showRenderFallback(t)
+        }
+    }
+
+    /** The fallback for a screen that could not be built: the error, and the problem report that carries it. */
+    private fun showRenderFallback(t: Throwable) {
+        try {
+            root.removeAllViews()
+            root.addView(TextView(this).apply {
+                text = getString(R.string.app_name); textSize = 28f; setTypeface(typeface, Typeface.BOLD); setTextColor(color(R.color.text))
+                setPadding(dp(4), 0, 0, dp(16))
+            })
+            root.addView(label(getString(R.string.render_failed, t.javaClass.simpleName, t.message ?: ""), R.color.bad, 14f))
+            root.addView(button(getString(R.string.report_title)) { ReportUi.send(this) { PhoneReport.build(app) } })
+        } catch (_: Throwable) {}
+    }
+
+    private fun renderAll() {
         root.removeAllViews()
         root.addView(TextView(this).apply {
             text = getString(R.string.app_name); textSize = 28f; setTypeface(typeface, Typeface.BOLD); setTextColor(color(R.color.text))

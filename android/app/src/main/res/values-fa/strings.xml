@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Phone</string>
+    <string name="app_name">Pol</string>
     <string name="dialer_label">تلفن پل</string>
     <string name="channel_link">اتصال</string>
     <string name="channel_calls">تماس‌ها</string>
@@ -187,6 +187,7 @@
     <string name="report_failed">گزارش ساخته نشد: %1$s</string>
     <string name="report_copied_short">کپی شد، برای کلیپ‌بورد به %1$d کیلوبایت کوتاه شد. «اشتراک‌گذاری» کل فایل را می‌فرستد.</string>
     <string name="action_close">بستن</string>
+    <string name="render_failed">این صفحه ساخته نشد (%1$s: %2$s). جزئیاتش در فایل Pol-crash.txt در پوشهٔ دانلود ذخیره شد — لطفاً آن فایل را بفرستید، یا از گزارش مشکل زیر استفاده کنید.</string>
     <string name="wizard_title">راهنمای راه‌اندازی</string>
     <string name="wizard_intro">این راهنما تنظیمات سازندهٔ گوشی شما را نشان می‌دهد. اندروید و هر سازنده می‌توانند Pol را در پس‌زمینه متوقف کنند؛ این مراحل اتصال، تماس‌ها و اشتراک‌گذاری را وقتی گوشی در کیف است زنده نگه می‌دارند. یک بار، از بالا به پایین انجام دهید. مراحلی که Pol می‌تواند بررسی کند، وقتی برگردید خودشان سبز می‌شوند؛ بقیه دکمهٔ «انجام دادم» دارند.</string>
     <string name="wizard_phone">گوشی شما: %1$s</string>

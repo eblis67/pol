@@ -187,6 +187,7 @@
     <string name="report_failed">The report could not be made: %1$s</string>
     <string name="report_copied_short">Copied, shortened to %1$d KB for the clipboard. Share sends the whole file.</string>
     <string name="action_close">Close</string>
+    <string name="render_failed">This screen could not be built (%1$s: %2$s). The failure was saved to Pol-crash.txt in the Download folder — please send that file, or use the problem report below.</string>
     <string name="wizard_title">Setup guide</string>
     <string name="wizard_intro">This guide shows the settings for your phone\'s maker. Android and each maker can stop Pol in the background; these steps keep the link, calls and sharing alive while this phone sits in a bag. Do them once, top to bottom. Steps Pol can check turn green by themselves when you come back; the others have an I did it button.</string>
     <string name="wizard_phone">Your phone: %1$s</string>

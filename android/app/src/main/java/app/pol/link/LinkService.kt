@@ -19,6 +19,7 @@ import android.os.IBinder
 import android.provider.Settings
 import android.util.Log
 import app.pol.R
+import app.pol.CrashTrap
 import app.pol.PolApp
 import app.pol.adb.Adb
 import app.pol.telecom.TestConnectionService
@@ -37,7 +38,10 @@ class LinkService : Service() {
         if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF_LINK, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         else startForeground(NOTIF_LINK, notification())   // Android 8-9: no service types
         running = this
-        app.hub.startBackground()
+        // Guarded: a failure in the hub's background start must not kill the service (and with it the
+        // process, on every start). It is recorded in Pol-crash.txt instead (CrashTrap).
+        runCatching { app.hub.startBackground() }
+            .onFailure { CrashTrap.record("linkService.startBackground", it) }
         app.hub.addListener(uiListener)
         ble = BlePeripheral(this) { t -> app.hub.onTransport(t) }
         startBle()
@@ -79,6 +83,10 @@ class LinkService : Service() {
                 guessPairedIphone()?.let { app.prefs.edit().putString("central_bt_address", it).apply() }
         } catch (e: SecurityException) {
             Log.w(TAG, "missing Bluetooth permission")
+        } catch (t: Throwable) {
+            // The peripheral's own start already guards itself; anything else landing here (a stack
+            // quirk on this phone) is recorded, not fatal — the service and the app stay up.
+            CrashTrap.record("linkService.startBle", t)
         }
         updateNotification()
     }
