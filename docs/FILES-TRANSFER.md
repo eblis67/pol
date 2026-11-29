@@ -12,10 +12,10 @@ Stage A: the extension in the core libraries, the wire rules in
 Stage B (built): all three apps register the extension and wire it end to end — pickers to send, an explicit
 Receive/Decline answer to offers, progress with cancel, and a received-files surface. The Android phone app and
 the Android client share the same shape (`ext/FilesHost.kt` stores/sources, `ext/FilesFeature.kt` state and
-engines, a Files card in the main UI); the iPhone app has the TCP engines in TetherCore
+engines, a Files card in the main UI); the iPhone app has the TCP engines in PolCore
 (`FilesTransferEngine.swift`, over a blocking stream the app adapts from `NWConnection`/`NWListener`) and its
 host in `Model/FilesFeature.swift`, with a Files section on the Link tab. Received files land in each app's own
-folder (Android: the app-specific external `received` folder; iOS: Application Support `TetherReceived`), never
+folder (Android: the app-specific external `received` folder; iOS: Application Support `PolReceived`), never
 in shared storage. `dry` test links get in-memory stores only, and no offer notification (EXTENDING.md rule 5).
 
 ## Flow

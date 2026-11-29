@@ -1,6 +1,6 @@
 # Features by Android version
 
-Tether's phone app installs on Android 8.0 (API 26) and later; the Android client app needs Android 10. What works
+Pol's phone app installs on Android 8.0 (API 26) and later; the Android client app needs Android 10. What works
 depends on the version, mostly because the shell user (which the audio helper runs as) is given more permissions by
 newer Android releases. Only the Samsung Galaxy A54 on
 Android 17 has been tested; the other rows follow from the Android sources and API levels, and are expected, not tried.
@@ -29,13 +29,13 @@ Notes:
   stays usable in `IN_CALL`, `CALL_SCREENING` and `CALL_REDIRECT`. Setting `IN_CALL` / `CALL_REDIRECT` /
   `COMMUNICATION_REDIRECT` needs `MODIFY_PHONE_STATE`, which the shell has; the newest privileged request owns the mode,
   and it returns to Telecom's when the helper withdraws it or dies. What the vendor's audio HAL does in these modes is
-  not specified, so Tether checks each phone (MicPath / RedirectGuard in the helper) and remembers the answer.
+  not specified, so Pol checks each phone (MicPath / RedirectGuard in the helper) and remembers the answer.
 
-- Below Android 12 the Bluetooth runtime permissions do not exist; Tether uses the install-time Bluetooth
+- Below Android 12 the Bluetooth runtime permissions do not exist; Pol uses the install-time Bluetooth
   permissions. Android 13 added the notification permission.
 - Android 8 and 9 have no L2CAP connection-oriented channels: the phone answers the PSM read with an empty value and
   the iPhone (or Android client) uses the GATT transport at once. Calls and texts work the same; large syncs take longer.
-- Before Android 10 a call's direction is not reported by Android; Tether takes it from the state the call was first
+- Before Android 10 a call's direction is not reported by Android; Pol takes it from the state the call was first
   seen in (connecting / dialing: outgoing; new / ringing: incoming). A call already running when the app restarts
   counts as incoming.
 - Nothing the app does needs the audio helper on Android 8 to 10: texts, contacts, call log and call control work

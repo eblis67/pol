@@ -8,8 +8,8 @@ below applies. The base engine's own rules stay in force underneath in both case
 inject ladder's vendor ordering (a dead interception uplink is removed first) and the fixed-inject
 rule (a chosen method goes first, the ladder stays behind it).
 
-How iTell's call-audio "method zoo" maps onto Tether's audio architecture,
-what Tether can honestly offer on this phone class, and what this feature
+How iTell's call-audio "method zoo" maps onto Pol's audio architecture,
+what Pol can honestly offer on this phone class, and what this feature
 adds: a method registry, per-model memory, a human feedback loop, a manual
 picker, and an explicit speaker/microphone fallback.
 
@@ -30,9 +30,9 @@ support). The recipes are still built from the same small set of Android
 audio routes — there are only so many ways to hear a call and to speak
 into one.
 
-## How Tether does it today
+## How Pol does it today
 
-Tether's Android phone app also runs a shell helper (uid 2000, started the
+Pol's Android phone app also runs a shell helper (uid 2000, started the
 same way, protocol §6), and the helper is where call audio lives:
 
 - **Capture** (the far end's voice) and **inject** (the client's voice into
@@ -56,7 +56,7 @@ same way, protocol §6), and the helper is where call audio lives:
 - Status (`helper.method` / `helper.capture`) already tells clients which
   routes the current or last call used.
 
-So Tether already had: the shell service, method ladders, a (stronger,
+So Pol already had: the shell service, method ladders, a (stronger,
 machine) test, and per-model learning for the *microphone* problem. What
 it did not have is what this feature adds:
 
@@ -74,18 +74,18 @@ it did not have is what this feature adds:
    the user can choose — calls stayed on the phone only as an accident
    (answered there, or a "blocked" firmware).
 
-## What a "method" means in Tether
+## What a "method" means in Pol
 
 One direction's route. Capture and inject fail independently on real
 phones (a classic case: the downlink is fine while the injection plays
 on the phone's own speaker), they are opened from separate ladders, and
 the self-test scores them separately — so the registry registers each
 direction's routes as its own methods, and memory, feedback and the
-picker are per direction too. iTell's single codename ≈ Tether's
+picker are per direction too. iTell's single codename ≈ Pol's
 (capture, inject) pair; the pair the phone is using is what status
 reports and what the picker shows.
 
-The registry (`app.tether.helper.AudioMethods`) — every route the helper
+The registry (`app.pol.helper.AudioMethods`) — every route the helper
 can really open:
 
 | id | dir | Android | needs | what it is |
@@ -120,17 +120,17 @@ Plus one non-helper "method", offered everywhere including Android
 
 - **~25 distinct routes.** Stock Android exposes only the routes in the
   registry; more "methods" would be the same routes renamed, or the same
-  route with a knob turned. Where a vendor quirk matters, Tether already
+  route with a knob turned. Where a vendor quirk matters, Pol already
   encodes it where it belongs: the per-vendor silence keys (Samsung /
   MediaTek / Qualcomm, `CallAudio.Silence`), the redirect modes, and the
   route verification in `telephony_tx`. New vendor quirks should land as
   registry notes and checks, not as new codenames.
 - **A shipped per-model recipe book.** iTell learns which recipe fits a
-  model from its whole user base (and its server). Tether is offline and
+  model from its whole user base (and its server). Pol is offline and
   serverless by design, so it learns **per device instead**: self-test
   results, in-call checks and now user feedback, all remembered for this
   phone's model (`MethodChoice`, below) and never uploaded anywhere.
-- **Root quick-setup.** Tether does not ask for root anywhere else; the
+- **Root quick-setup.** Pol does not ask for root anywhere else; the
   shell helper already has the privileges the routes need.
 - **Anything without the helper.** Every real route needs the shell's
   privileges (hidden interception API, call audio sources, audio policy).

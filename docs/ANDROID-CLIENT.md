@@ -1,19 +1,19 @@
 # The Android client
 
 `android/client` is an app for a **second Android phone** that does what the iPhone app does: it links to the
-Android phone that holds the SIM cards (the one running Tether, `android/app`) and shows its calls, texts, contacts
+Android phone that holds the SIM cards (the one running Pol, `android/app`) and shows its calls, texts, contacts
 and call history. The SIM phone stays in a bag; you use the other phone.
 
 | | |
 | --- | --- |
-| Application id | `app.tether.client` (name "Tether Client"); installs next to `app.tether.android` without touching it |
+| Application id | `app.pol.client` (name "Pol Client"); installs next to `app.pol.android` without touching it |
 | Android | 10 (API 29) or later: Bluetooth LE central with L2CAP channels (`createInsecureL2capChannel`); GATT pipe as fallback |
 | Client kind | `"android"` in `sync` (protocol §5, §5.1) |
 | Languages | English and Persian |
 
 ## What it does
 
-- **Pairing**: scans the QR code the SIM phone shows (Tether › Pair) with the camera (ZXing), or takes the code
+- **Pairing**: scans the QR code the SIM phone shows (Pol › Pair) with the camera (ZXing), or takes the code
   pasted by hand (`tether1:…`; the QR code holds `tether://pair?c=…` since 1.2, both are read). Same handshake, keys and token as the iPhone (protocol §3).
 - **Link**: scans for the service UUID and also tries the address it last reached the phone at, connects, reads the
   PSM, opens an L2CAP channel (6 s, then the GATT pipe), runs the session, and reconnects for ever with the iPhone's
@@ -31,7 +31,7 @@ and call history. The SIM phone stays in a bag; you use the other phone.
   elsewhere") with a **Move here** banner (`call.take`), and local calls end when the link goes.
 - **Calls in the Phone app** (Link › Calls, "Use the Phone app for calls", on by default): the SIM phone's SIMs become
   calling accounts of this phone (`CAPABILITY_CALL_PROVIDER`, one per SIM on a dual-SIM phone, served by
-  `TetherPhoneConnectionService`). The Phone app rings, shows the call, dials out from its keypad, contacts and history,
+  `PolPhoneConnectionService`). The Phone app rings, shows the call, dials out from its keypad, contacts and history,
   and logs the calls. The user turns the accounts on once in the Phone app's calling accounts. Until then, or with the
   switch off, calls use the self-managed account and this app's call screen (`TelecomBridge.accountFor`). Only the
   local Telecom side changes: the messages on the link are the same. Accounts stay registered while the switch is on
@@ -40,7 +40,7 @@ and call history. The SIM phone stays in a bag; you use the other phone.
   the SIM phone), and the link log says where each incoming call went.
 - **Call audio** both ways: `AudioRecord` (VOICE_COMMUNICATION, with the platform's echo canceller, noise suppressor
   and gain control) → Opus (Concentus, the codec code shared with the SIM phone) → link; link → Opus → the playout
-  buffer ported from TetherCore (same numbers, same tests) → `AudioTrack` (voice communication). A local ringback
+  buffer ported from PolCore (same numbers, same tests) → `AudioTrack` (voice communication). A local ringback
   plays while dialing until the far end is audible. The microphone is read but not sent until a call is connected (the iPhone's
   rule); a refused microphone permission, a recorder that does not open, or 6 s of exact silence in a connected call (as on the iPhone) show a warning on the
   call screen and the main screen, with a `microphone:` line in the Link log, and the permission is asked for again when
@@ -55,13 +55,13 @@ and call history. The SIM phone stays in a bag; you use the other phone.
 - **USSD codes** (Keypad › USSD codes, or a code such as *123# sent with a call button): choose the SIM, run the code on
   the SIM phone (`ussd.send` / `ussd.result`), answer a menu (a new code that carries the choice: *123# then 2 sends
   *123*2#), and send recent codes again
-  (`ui/UssdActivity.kt`, `model/Ussd.kt`). A code dialed in the Phone app with Tether's account opens this screen.
+  (`ui/UssdActivity.kt`, `model/Ussd.kt`). A code dialed in the Phone app with Pol's account opens this screen.
 - **Notifications** for texts (with reply and mark-read) and missed calls.
 - **Link screen**: the SIM phone's battery (with a low-battery alert: a notification at a chosen level and every 5 % below it, in its own notification category; `model/BatteryAlert.kt`) and signal per SIM, the connected devices, the switches (mobile data,
   data SIM, hotspot, Bluetooth tethering, airplane mode, network mode per SIM, Share VPN), the audio self-test, the
   Link log, **Send a problem report** (one `.txt` file for an issue, numbers and names removed), pairing and unpairing.
 - **tel: links**: `ACTION_DIAL`, `ACTION_VIEW` and `ACTION_CALL` for `tel:` are registered, so tapping a number in
-  another app offers "Call with Tether Client" (the keypad, or a call at once for `ACTION_CALL` while linked).
+  another app offers "Call with Pol Client" (the keypad, or a call at once for `ACTION_CALL` while linked).
 - Numbers are shown with `PhoneNumberUtils.formatNumber` and this phone's country, left-to-right in Persian too.
 
 ## Not done (yet)
@@ -72,7 +72,7 @@ and call history. The SIM phone stays in a bag; you use the other phone.
 - A call answered on the SIM phone itself whose audio comes to this client while it is in the background may have a
   silent microphone: Android lets a background app start a microphone service only in some cases. Calls answered on
   this phone (its call screen or notification) are not affected.
-- Calls in the Phone app run while Tether Client itself stays in the background (the Phone app's call screen is in
+- Calls in the Phone app run while Pol Client itself stays in the background (the Phone app's call screen is in
   front). This works on the Samsung phones (One UI 8) it was written on; other makers' Phone apps, and whether they
   let a background app's microphone into such a call, are not checked yet. Turning the switch off brings back this
   app's own call screen. Stars and the recent USSD codes are kept on this phone only.
@@ -92,7 +92,7 @@ Same JDK, SDK, Maven mirror and optional signing key as the SIM phone's app (see
 ## First run
 
 1. Install and open it; allow Nearby devices (Bluetooth), the microphone and notifications.
-2. Link › Pair: on the SIM phone open Tether and tap **Pair**, then point the camera at the code.
+2. Link › Pair: on the SIM phone open Pol and tap **Pair**, then point the camera at the code.
 3. Link › **Allow running in the background** (battery optimisation off), so the link survives Doze.
 4. Calls from Recents, Contacts or the Keypad go out through the SIM phone; incoming calls ring here.
 

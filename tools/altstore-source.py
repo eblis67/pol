@@ -15,7 +15,7 @@ Format: https://faq.altstore.io/developers/make-a-source (standard library only;
 import argparse, io, json, os, plistlib, re, sys, tempfile, zipfile
 
 REPO = "https://github.com/eblis67/pol"
-RAW = "https://raw.githubusercontent.com/amirwmr/tether/main"
+RAW = "https://raw.githubusercontent.com/eblis67/pol/main"
 SCREENSHOTS = ["recents", "thread", "one-time-code", "contacts", "keypad", "in-call", "phone-tools", "messages-persian"]
 
 

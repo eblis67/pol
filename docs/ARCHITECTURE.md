@@ -3,13 +3,13 @@
 ```
  iPhone / iPad (Swift, ios/)                        Android phone (Kotlin, android/)
  ┌───────────────────────────────┐                 ┌──────────────────────────────────────┐
- │ SwiftUI app (ios/Tether)      │                 │ Tether app: default phone app        │
+ │ SwiftUI app (ios/Pol)      │                 │ Pol app: default phone app        │
  │  Recents · Contacts · Keypad  │   Bluetooth LE  │  LinkService (foreground service)    │
  │  Messages · Link              │   L2CAP channel │  BlePeripheral · Connection · Hub    │
  │  CallKit · AVAudioEngine/Opus │ ◄─────────────► │  SMS / contacts / call log repos     │
  │                               │  (GATT fallback)│  Telecom InCallService · Share proxy │
- │ TetherCore (Swift package)    │   P-256 + AES-GCM│                    │ local socket,   │
- │  TetherLink (CoreBluetooth)   │                 │                    ▼ HMAC-auth        │
+ │ PolCore (Swift package)    │   P-256 + AES-GCM│                    │ local socket,   │
+ │  PolLink (CoreBluetooth)   │                 │                    ▼ HMAC-auth        │
  │  handshake · records · types  │                 │  Shell helper (uid 2000, app_process)│
  └───────────────────────────────┘                 │   call-audio interception, switches  │
                                                    └──────────────────────────────────────┘
@@ -23,8 +23,8 @@
 | Android client | `android/client` | The iPhone app's job on a second Android phone: BLE central with L2CAP / GATT pipe and the iPhone's reconnect rules, self-managed Telecom calls, call audio with the ported playout buffer, the five tabs, notifications. See [ANDROID-CLIENT.md](ANDROID-CLIENT.md) |
 | Android app | `android/app` | BLE peripheral and foreground service (`link/`), sync of SMS, contacts and call log (`data/`), Telecom: the default-dialer InCallService, call screening and a self-managed test line (`telecom/`), the audio bridge to the helper (`audio/`), in-app Wireless debugging pairing (`adb/`), the Share VPN proxy, its own small UI |
 | Shell helper | `android/helper` | Started by the app as the shell user over the phone's own Wireless debugging. Captures the call downlink and injects the uplink through Android's call-audio interception API (with fallbacks), and changes network settings an app may not (mobile data, hotspot, tethering, airplane mode, network mode, data SIM) |
-| iOS app | `ios/Tether` | SwiftUI: Recents, Contacts with Favourites, Keypad, Messages, Link. CallKit for calls, AVAudioEngine with voice processing and Opus for audio, local notifications |
-| TetherCore | `ios/TetherCore` | Swift package with everything testable without UI: framing, the handshake, sealed records, message types, the CoreBluetooth central (`TetherLink`), the playout buffer, number matching and search, rich-text and one-time-code detection. Also a macOS test central (`tether-central`) and the vector generator |
+| iOS app | `ios/Pol` | SwiftUI: Recents, Contacts with Favourites, Keypad, Messages, Link. CallKit for calls, AVAudioEngine with voice processing and Opus for audio, local notifications |
+| PolCore | `ios/PolCore` | Swift package with everything testable without UI: framing, the handshake, sealed records, message types, the CoreBluetooth central (`PolLink`), the playout buffer, number matching and search, rich-text and one-time-code detection. Also a macOS test central (`Pol-central`) and the vector generator |
 | Protocol | `protocol/` | [PROTOCOL.md](../protocol/PROTOCOL.md): transport, handshake, records, every message; `vectors.json`: crypto and framing test vectors both sides reproduce |
 | Tools | `tools/` | `reinstall-ios.sh` (build, sign, install), `dbg.sh` (adb debug hooks), helper scripts, a Mac test central |
 
@@ -41,9 +41,9 @@
 
 ## libopus on the iPhone
 
-`ios/TetherCore/Sources/COpus` vendors libopus 1.5.2 (floating point, no assembly or intrinsics; `config/config.h` is
+`ios/PolCore/Sources/COpus` vendors libopus 1.5.2 (floating point, no assembly or intrinsics; `config/config.h` is
 ours, `include/copus_shim.h` wraps the variadic `opus_*_ctl` calls for Swift). `LibOpusDecoder` / `LibOpusEncoder`
-(`TetherCore/LibOpus.swift`) expose mono 16-bit decode with packet-loss concealment (`opus_decode` without data) and
+(`PolCore/LibOpus.swift`) expose mono 16-bit decode with packet-loss concealment (`opus_decode` without data) and
 VOIP encode. The tests round-trip a tone and decode both ways against AudioToolbox's `kAudioFormatOpus`.
 
 ## Transports
@@ -59,7 +59,7 @@ a waiting iPhone app connect (see protocol/PROTOCOL.md §1).
 ## Background behaviour
 
 - Android: a foreground service with a connected-device type keeps advertising and the link alive; the phone ignores
-  battery optimisation for Tether.
+  battery optimisation for Pol.
 - iOS: CoreBluetooth background mode with state restoration and a pending connect; a GATT "wake" notification
   before urgent traffic (ringing, new text) wakes the suspended app.
 

@@ -7,9 +7,9 @@ title: Install guide
 Everything from downloading to the first call, without building anything. [راهنمای فارسی](fa/README.md) ·
 [Interactive Persian guide](fa/install.html) · Questions: [FAQ](FAQ.md).
 
-## What is Tether, in short
+## What is Pol, in short
 
-You keep one Android phone with your SIM cards in a bag. Tether turns it into a "SIM box": your iPhone (or a second
+You keep one Android phone with your SIM cards in a bag. Pol turns it into a "SIM box": your iPhone (or a second
 Android phone) rings when a call comes in, places calls, sends and receives texts, and shows contacts and call history,
 all through Bluetooth. There is no server, no account and no subscription; the two phones talk only to each other,
 end to end encrypted.
@@ -19,7 +19,7 @@ end to end encrypted.
 | | |
 | --- | --- |
 | The phone with the SIMs | Any Android phone with Android 8.0 or later and Bluetooth LE. **Call audio** (hearing and talking on the iPhone) needs Android 11 or later and works best on Android 13+; on Android 10 you control calls from the iPhone but talk on the Android phone. Android 8 and 9 work for texts, contacts and call control (no call audio). Details: [features by Android version](devices/android-versions.md) |
-| The phone in your hand | An iPhone or iPad with iOS 16 or later, **or** a second Android phone (Android 10+) with the Tether Client app |
+| The phone in your hand | An iPhone or iPad with iOS 16 or later, **or** a second Android phone (Android 10+) with the Pol Client app |
 | A Wi-Fi network | Once, for the Android phone's Wireless debugging pairing (needed for call audio and the network switches) |
 | A computer | **Not needed for Android.** For the iPhone: once, a Mac **or** a Windows PC to set up the sideloading tool (see section 4). No Mac is required |
 
@@ -28,13 +28,13 @@ the SIMs must be Android.
 
 ## 2. Download
 
-All files are on the [latest release](https://github.com/amirwmr/tether/releases/latest):
+All files are on the [latest release](https://github.com/eblis67/pol/releases/latest):
 
 | File | Install it on |
 | --- | --- |
-| `Tether-A54-<version>.apk` | **The Android phone with the SIM cards.** Everyone needs this one. ("A54" is the phone it was first made for; it works on other Android phones too.) |
-| `Tether-<version>-unsigned.ipa` | **Your iPhone or iPad.** Install it with a sideloading tool and your own Apple ID (section 4). |
-| `Tether-Client-<version>.apk` | **A second Android phone** in your hand, instead of an iPhone. |
+| `Pol-<version>.apk` | **The Android phone with the SIM cards.** Everyone needs this one. ("A54" is the phone it was first made for; it works on other Android phones too.) |
+| `Pol-<version>-unsigned.ipa` | **Your iPhone or iPad.** Install it with a sideloading tool and your own Apple ID (section 4). |
+| `Pol-Client-<version>.apk` | **A second Android phone** in your hand, instead of an iPhone. |
 | `SHA256SUMS` | Checksums, if you want to verify the downloads ([RELEASING.md](RELEASING.md)) |
 
 From 1.2.0 the APKs are signed with the project's release key (certificate SHA-256
@@ -44,22 +44,22 @@ key: to move from one of those to 1.2.0, uninstall the old app first (your pairi
 
 ## 3. Install the Android app (the phone with the SIMs)
 
-1. On the Android phone, open the release page in the browser and download `Tether-A54-….apk`.
+1. On the Android phone, open the release page in the browser and download `Pol-….apk`.
 2. Open the downloaded file. Android asks to allow installing from this source (the browser or Files app): allow it,
    go back and tap **Install**. Play Protect may warn about an unknown app: tap **More details › Install anyway**.
    On Samsung phones, **Auto Blocker** (Settings › Security and privacy) must be off to install APKs.
-3. Open **Tether** and work through the **Setup** card from top to bottom:
+3. Open **Pol** and work through the **Setup** card from top to bottom:
    - [ ] **Permissions**: allow SMS, contacts, call log, phone, notifications and nearby devices. If a permission
-     is greyed out with "Restricted setting", open Settings › Apps › Tether › ⋮ › **Allow restricted settings**,
+     is greyed out with "Restricted setting", open Settings › Apps › Pol › ⋮ › **Allow restricted settings**,
      then try again.
-   - [ ] **Default phone app**: choose Tether. Your SMS app can stay as it is.
-   - [ ] **Unrestricted battery use**: so Android never stops Tether in the background.
+   - [ ] **Default phone app**: choose Pol. Your SMS app can stay as it is.
+   - [ ] **Unrestricted battery use**: so Android never stops Pol in the background.
    - [ ] **Wireless debugging** (one time, for call audio and the switches):
      1. Settings › About phone › Software information › tap **Build number** seven times (Developer options).
      2. Connect the phone to any Wi-Fi.
-     3. In Tether tap **Pair** next to Wireless debugging. Developer options opens and a Tether notification appears.
+     3. In Pol tap **Pair** next to Wireless debugging. Developer options opens and a Pol notification appears.
      4. Turn **Wireless debugging** on, tap **Pair device with pairing code**, and type the six-digit code into the
-        Tether notification's reply field.
+        Pol notification's reply field.
      5. The **Audio helper** line turns to "Running". Wi-Fi is needed only when the helper starts (after a restart).
    - Android 8, 9 and 10 have no Wireless debugging: use the TCP mode described in [SETUP.md](SETUP.md#tcp-debugging-android-8-to-10-or-no-wi-fi)
      (one `adb tcpip 5555` from a computer after every restart).
@@ -83,7 +83,7 @@ implies, whichever tool you use:
 The source for SideStore and AltStore (add it once, then install and update from inside the app):
 
 ```
-https://github.com/amirwmr/tether/releases/latest/download/altstore.json
+https://github.com/eblis67/pol/releases/latest/download/altstore.json
 ```
 
 ### Option A: SideStore (refreshes on the iPhone itself; computer needed once)
@@ -92,7 +92,7 @@ https://github.com/amirwmr/tether/releases/latest/download/altstore.json
    [docs.sidestore.io](https://docs.sidestore.io) (it creates a pairing file for your iPhone; USB once).
 2. On the iPhone, install the small VPN app SideStore asks for (it lets SideStore talk to the iPhone itself) and
    sign in to SideStore with your Apple ID.
-3. In SideStore: **Sources › +**, paste the source address above, open **Tether**, tap **Get** (or **Free**).
+3. In SideStore: **Sources › +**, paste the source address above, open **Pol**, tap **Get** (or **Free**).
 4. Every few days (before 7 days), open SideStore with its VPN on and tap **Refresh All**. No computer needed after
    setup.
 
@@ -101,14 +101,14 @@ https://github.com/amirwmr/tether/releases/latest/download/altstore.json
 1. Install **AltServer** on a Mac or Windows PC ([altstore.io](https://altstore.io)); on Windows also iTunes and
    iCloud from Apple's website (not the Microsoft Store versions).
 2. Connect the iPhone with USB, choose **Install AltStore** in AltServer, sign in with your Apple ID.
-3. In AltStore on the iPhone: **Browse › Sources › +**, paste the source address above, install **Tether**.
+3. In AltStore on the iPhone: **Browse › Sources › +**, paste the source address above, install **Pol**.
    (Or download the IPA in Safari, then **My Apps › +** and pick it.)
 4. AltStore refreshes in the background while AltServer runs on the computer on the same Wi-Fi.
 
 ### Option C: Sideloadly (Mac or Windows)
 
 1. Install [Sideloadly](https://sideloadly.io) on a Mac or Windows PC (Windows: iTunes and iCloud from Apple's site).
-2. Download `Tether-<version>-unsigned.ipa` from the release to the computer.
+2. Download `Pol-<version>-unsigned.ipa` from the release to the computer.
 3. Connect the iPhone with USB, drag the IPA into Sideloadly, type your Apple ID, **Start**.
 4. Repeat within 7 days (Sideloadly can refresh automatically while the computer is on).
 
@@ -133,7 +133,7 @@ With a Mac and Xcode: [BUILD.md](BUILD.md). With a paid developer account the si
 Microphone: allow it. If it is refused, the call screen and the Link tab say so, because the other side would hear
 nothing.
 
-On a second Android phone: open Tether Client and scan the same QR code ([ANDROID-CLIENT.md](ANDROID-CLIENT.md)).
+On a second Android phone: open Pol Client and scan the same QR code ([ANDROID-CLIENT.md](ANDROID-CLIENT.md)).
 
 ## 6. First call
 
@@ -145,7 +145,7 @@ On a second Android phone: open Tether Client and scan the same QR code ([ANDROI
 ## 7. Bluetooth tethering and internet
 
 The Link tab can turn on the Android phone's hotspot or Bluetooth tethering so the iPhone uses its mobile data. Over
-Bluetooth tethering the Tether link keeps working (it switches its transport by itself). Bluetooth tethering is
+Bluetooth tethering the Pol link keeps working (it switches its transport by itself). Bluetooth tethering is
 slower than the hotspot. **Share VPN** lets the iPhone use the Android phone's VPN ([USAGE.md](USAGE.md#share-vpn)).
 
 ## 8. Troubleshooting
@@ -153,7 +153,7 @@ slower than the hotspot. **Share VPN** lets the iPhone use the Android phone's V
 | Problem | What to do |
 | --- | --- |
 | The APK does not install | Allow the browser / Files app to install apps; Samsung: Auto Blocker off; enough free space; uninstall an older copy with another signing key |
-| A permission is greyed out | Settings › Apps › Tether › ⋮ › Allow restricted settings |
+| A permission is greyed out | Settings › Apps › Pol › ⋮ › Allow restricted settings |
 | The iPhone app does not open any more | The 7-day signature ran out: refresh in SideStore / AltStore / Sideloadly |
 | "Unable to verify app" / "Untrusted developer" | Settings › General › VPN & Device Management › Trust; Developer Mode on |
 | SideStore cannot refresh | Turn on its VPN app, be on Wi-Fi or mobile data, refresh again; if Apple's servers are blocked where you are, use a VPN |
@@ -162,6 +162,6 @@ slower than the hotspot. **Share VPN** lets the iPhone use the Android phone's V
 | **The other side cannot hear me** | iPhone: Settings › Privacy & Security › Microphone › Cellular on; not muted. Android app › Call audio › "This phone's microphone during bridged calls": try **On**; [details](TROUBLESHOOTING.md#the-other-side-cannot-hear-me) |
 | Audio helper stopped after a restart | Connect the Android phone to Wi-Fi once (Wireless debugging needs it at start) |
 
-When reporting a problem, attach a problem report from each app (Tether › Help › Send a problem report on the Android
+When reporting a problem, attach a problem report from each app (Pol › Help › Send a problem report on the Android
 phone, Link › Send a problem report on the iPhone), or the phone models, Android and iOS versions and the Link logs of both sides
 ([what to include](TROUBLESHOOTING.md#what-to-include-in-a-report)).

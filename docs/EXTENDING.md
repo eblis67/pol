@@ -1,6 +1,6 @@
-# Extending Tether
+# Extending Pol
 
-Tether's link carries calls, texts, contacts and call history between an Android phone and its clients (the iPhone
+Pol's link carries calls, texts, contacts and call history between an Android phone and its clients (the iPhone
 app and the Android client). Extensions let you add your own features on top of that link without forking the core
 apps: your messages travel in the same encrypted session, under a namespace of their own, and each side says which
 extensions it speaks, so phones and clients that do not have yours keep working exactly as before.
@@ -18,15 +18,15 @@ The wire rules are in [protocol/PROTOCOL.md §7](../protocol/PROTOCOL.md#7-exten
 
 | | Android phone | iPhone | Android client |
 | --- | --- | --- | --- |
-| API | `TetherExtension`, `ExtensionRegistry` in `android/core` (`app.tether.core.ext`) | `TetherExtension`, `ExtensionRegistry` in TetherCore (`Extensions.swift`) | same as the Android phone |
-| Register yours in | `android/app/.../ext/PhoneExtensions.kt` | `AppModel.registerExtensions` (`ios/Tether/Model/AppModel.swift`) | `android/client/.../ext/ClientExtensions.kt` |
+| API | `PolExtension`, `ExtensionRegistry` in `android/core` (`app.pol.core.ext`) | `PolExtension`, `ExtensionRegistry` in PolCore (`Extensions.swift`) | same as the Android phone |
+| Register yours in | `android/app/.../ext/PhoneExtensions.kt` | `AppModel.registerExtensions` (`ios/Pol/Model/AppModel.swift`) | `android/client/.../ext/ClientExtensions.kt` |
 | Where messages enter | the `else` branch of `Hub.onMessage` | the `default` branch of `AppModel.received` | the fallback of `ClientCore.message` |
 | Handlers run on | one extension thread (never a link's reader) | the main thread | the main thread |
 | Example | `EchoExtension` (`x.tether.echo`) | `EchoExtension` | `EchoExtension` |
 
 Every side registers the built-in `x.tether.echo` (link diagnostics: round trip, clock offset, transport). Read its
-code next to this page: `android/core/src/main/java/app/tether/core/ext/EchoExtension.kt` and
-`ios/TetherCore/Sources/TetherCore/EchoExtension.swift`.
+code next to this page: `android/core/src/main/java/app/pol/core/ext/EchoExtension.kt` and
+`ios/PolCore/Sources/PolCore/EchoExtension.swift`.
 
 What the registry guarantees, so you do not have to:
 
@@ -58,20 +58,20 @@ would misread needs `/2` (PROTOCOL.md §7.6).
 
 ### 2. Handle it on the Android phone (5 minutes)
 
-`android/app/src/main/java/app/tether/ext/BatteryExtension.kt`:
+`android/app/src/main/java/app/pol/ext/BatteryExtension.kt`:
 
 ```kotlin
-package app.tether.ext
+package app.pol.ext
 
 import android.content.Context
 import android.os.BatteryManager
-import app.tether.core.Message
-import app.tether.core.ext.ExtensionHost
-import app.tether.core.ext.ExtensionSession
-import app.tether.core.ext.TetherExtension
+import app.pol.core.Message
+import app.pol.core.ext.ExtensionHost
+import app.pol.core.ext.ExtensionSession
+import app.pol.core.ext.PolExtension
 import org.json.JSONObject
 
-class BatteryExtension(private val context: Context) : TetherExtension {
+class BatteryExtension(private val context: Context) : PolExtension {
     override val id = "x.com.example.battery"
     override val types = setOf(id, "$id.low")
     private var host: ExtensionHost? = null
@@ -101,10 +101,10 @@ class BatteryExtension(private val context: Context) : TetherExtension {
 }
 ```
 
-Register it in `android/app/src/main/java/app/tether/ext/PhoneExtensions.kt`:
+Register it in `android/app/src/main/java/app/pol/ext/PhoneExtensions.kt`:
 
 ```kotlin
-fun phoneExtensions(app: TetherApp): List<TetherExtension> = listOf(
+fun phoneExtensions(app: PolApp): List<PolExtension> = listOf(
     EchoExtension(),
     BatteryExtension(app),
 )
@@ -114,13 +114,13 @@ That is all on the phone: its `status` now carries `"caps": [..., "x.com.example
 
 ### 3. Call it from the iPhone (5 minutes)
 
-`ios/TetherCore/Sources/TetherCore/` is for code every app shares; an app-only extension can live in the app
-(`ios/Tether/Model/`):
+`ios/PolCore/Sources/PolCore/` is for code every app shares; an app-only extension can live in the app
+(`ios/Pol/Model/`):
 
 ```swift
-import TetherCore
+import PolCore
 
-final class BatteryExtension: TetherExtension {
+final class BatteryExtension: PolExtension {
     struct Battery: Codable { var level: Int; var charging: Bool? }
     let id = "x.com.example.battery"
     var types: Set<String> { [id, id + ".low"] }
@@ -135,7 +135,7 @@ final class BatteryExtension: TetherExtension {
 }
 ```
 
-Register it in `AppModel.registerExtensions` (`for e in [echo, battery] as [TetherExtension]`), keep an instance as a
+Register it in `AppModel.registerExtensions` (`for e in [echo, battery] as [PolExtension]`), keep an instance as a
 property, and use it:
 
 ```swift
@@ -151,7 +151,7 @@ The Kotlin class from step 2 works on the client too when it does not need the p
 only asks and listens:
 
 ```kotlin
-class BatteryClient : TetherExtension {
+class BatteryClient : PolExtension {
     override val id = "x.com.example.battery"
     override val types = setOf(id, "$id.low")
     var onBattery: ((level: Int, low: Boolean) -> Unit)? = null
@@ -161,7 +161,7 @@ class BatteryClient : TetherExtension {
 }
 ```
 
-Add it to `clientExtensions()` in `android/client/src/main/java/app/tether/client/ext/ClientExtensions.kt`, then
+Add it to `clientExtensions()` in `android/client/src/main/java/app/pol/client/ext/ClientExtensions.kt`, then
 `app.extensions.sessions(battery).firstOrNull()?.request("x.com.example.battery")`.
 
 ### 5. Try it (1 minute)
@@ -172,7 +172,7 @@ version each client agreed. In a Debug iPhone build, Link › Developer shows th
 ## Testing
 
 **Unit tests, Kotlin** (no phone needed): drive your extension through a real `ExtensionRegistry` and a fake link,
-exactly as `android/core/src/test/java/app/tether/core/ext/ExtensionRegistryTest.kt` does:
+exactly as `android/core/src/test/java/app/pol/core/ext/ExtensionRegistryTest.kt` does:
 
 ```kotlin
 class Link : ExtensionLink {
@@ -194,10 +194,10 @@ Test the three things that matter: a request is answered; a peer without your ca
 anything. Put Android-only logic (the battery read) behind a function you can replace in the test.
 
 **Unit tests, Swift**: the same with `ExtensionRegistry` and a fake `ExtensionPort`, as in
-`ios/TetherCore/Tests/TetherCoreTests/ExtensionRegistryTests.swift`. The iPhone app's router hook is pinned by
-`ios/TetherTests/ExtensionRouterTests.swift`.
+`ios/PolCore/Tests/PolCoreTests/ExtensionRegistryTests.swift`. The iPhone app's router hook is pinned by
+`ios/PolTests/ExtensionRouterTests.swift`.
 
-**End to end over a real session**: `android/client/src/test/java/app/tether/client/ExtensionsTest.kt` links the
+**End to end over a real session**: `android/client/src/test/java/app/pol/client/ExtensionsTest.kt` links the
 Android client's real session to a fake phone with its own registry; add a test there for a feature that both
 Android sides run.
 
@@ -211,7 +211,7 @@ Run everything with `tools/test-all.sh` ([TESTING.md](TESTING.md)).
 
 | Where | How |
 | --- | --- |
-| Android phone | `tools/dbg.sh ext`: registered extensions, each client's announced capabilities and agreed versions, counters (handled, refused, dropped; never contents). `tools/dbg.sh ext_echo [data]`: an `x.tether.echo` round trip to every linked client that speaks it. Registry lines in logcat: `adb logcat -s Tether \| grep ext:` |
+| Android phone | `tools/dbg.sh ext`: registered extensions, each client's announced capabilities and agreed versions, counters (handled, refused, dropped; never contents). `tools/dbg.sh ext_echo [data]`: an `x.tether.echo` round trip to every linked client that speaks it. Registry lines in logcat: `adb logcat -s Pol \| grep ext:` |
 | iPhone | Link › Link log (lines starting `ext:`); Debug builds: Link › Developer (echo round trip, registry summary) |
 | Android client | its link journal (lines starting `ext:`) |
 
@@ -253,5 +253,5 @@ Ideas that fit the extension model, with what to watch out for:
 | Car mode | The iPhone tells the phone it joined CarPlay (`…car {on}`); the phone switches its ringer | Combine with the core `ringer.set` rules: Do Not Disturb access |
 | Presence / last seen | `status.ext` with the time the phone last saw the user unlock it | Personal data: opt-in only |
 
-When an idea becomes something every Tether build should do, it can be promoted to a core message (PROTOCOL.md
+When an idea becomes something every Pol build should do, it can be promoted to a core message (PROTOCOL.md
 §7.7).

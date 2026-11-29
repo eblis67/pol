@@ -10,12 +10,12 @@ had are not carried over: the panel switch is the entry, and the banner / Link-t
 Feature 5 of the iTell gap list (see `docs/` notes for features 1–4). iTell's iPhone app offers
 "Try with a Sample Phone": the whole app fills with a believable fake Android phone — contacts, call
 history, text threads — so someone who does not (yet) have a second phone can explore everything
-before pairing. This note records what Tether had, the gaps, and what was built.
+before pairing. This note records what Pol had, the gaps, and what was built.
 
 ## What existed before
 
-- A **developer-only** demo: `ios/Tether/App/DemoData.swift`, compiled only in `DEBUG` builds and
-  driven by launch arguments (`-TetherDemo`, `-TetherDemoCall`, `-TetherDemoMessages`, …). It exists
+- A **developer-only** demo: `ios/Pol/App/DemoData.swift`, compiled only in `DEBUG` builds and
+  driven by launch arguments (`-PolDemo`, `-PolDemoCall`, `-PolDemoMessages`, …). It exists
   so the interface can be checked in the Simulator, which has no Bluetooth. End users never see it.
 - Its safety model was already the right one: `AppModel.demoMode` (a static, set at launch) swaps in
   a throwaway identity (`MemoryIdentityStore`), starts from an empty snapshot and disables saving
@@ -42,9 +42,9 @@ before pairing. This note records what Tether had, the gaps, and what was built.
 
 ## Design
 
-### One source of sample data: `DemoSample` in TetherCore
+### One source of sample data: `DemoSample` in PolCore
 
-`ios/TetherCore/Sources/TetherCore/DemoSample.swift` builds the whole sample phone as pure data
+`ios/PolCore/Sources/PolCore/DemoSample.swift` builds the whole sample phone as pure data
 (`DemoSample.make(now:) -> DemoSampleData`: sms, contacts, recents, status, block lists, net state,
 received-file names). It lives in the core so `swift test` can pin it (two-way thread, call types on
 both SIMs, populated helper methods, determinism). The old `DemoData.swift` content moved there and
@@ -131,7 +131,7 @@ Noted as a possible later addition if the client grows a local snapshot like the
 
 ## Left out, deliberately
 
-- **No fake incoming call.** The DEBUG tool can open the call screen (`-TetherDemoCall`), but the
+- **No fake incoming call.** The DEBUG tool can open the call screen (`-PolDemoCall`), but the
   user demo does not ring: reporting a made-up call through CallKit would look like a real call from
   a real person, and a call the user "answers" could only pretend. The Recents list shows what calls
   look like instead.

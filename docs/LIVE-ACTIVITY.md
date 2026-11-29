@@ -30,7 +30,7 @@ ActivityKit splits the work in two: the **app** starts, updates and ends activit
 Lock Screen banner and all Dynamic Island regions — is rendered by a **WidgetKit extension** through
 `ActivityConfiguration`. There is no app-target-only form: an activity requested without a widget
 extension providing its UI has nothing to draw and never becomes visible. So this feature adds one
-target, `TetherLiveActivity` (type `app-extension`, in `ios/TetherLiveActivity/`), embedded in the
+target, `PolLiveActivity` (type `app-extension`, in `ios/PolLiveActivity/`), embedded in the
 app. Costs weighed and accepted:
 
 - `project.yml` gains the target and one dependency line on the app target; XcodeGen generates the
@@ -46,11 +46,11 @@ app. Costs weighed and accepted:
 
 The shared type problem — the app and the extension must agree on the activity's attributes and
 content state — is solved the way the rest of the app shares protocol types: both targets link
-**TetherCore**, and `PhoneActivityAttributes` (in TetherCore, behind `#if canImport(ActivityKit)`)
+**PolCore**, and `PhoneActivityAttributes` (in PolCore, behind `#if canImport(ActivityKit)`)
 names `PhoneLiveState` as its content state. The alternative, a copy of the attributes struct in each
 target kept in sync by hand, is exactly the drift the core package exists to prevent.
 
-## Content state and mapping (TetherCore, pure)
+## Content state and mapping (PolCore, pure)
 
 `PhoneLiveState` is a flattened, Codable/Hashable snapshot of what the UI draws: device name,
 battery (clamped 0–100), charging, per-SIM rows (signal clamped to the 0–4 bars the UI draws, net,
@@ -64,7 +64,7 @@ whose audio is here beats one elsewhere; active beats holding beats dialing beat
 calls never feature). Both are pinned by unit tests, as is the Codable round-trip — that JSON is the
 contract between the app process and the extension process.
 
-## Lifecycle (policy in TetherCore, mechanics in the app)
+## Lifecycle (policy in PolCore, mechanics in the app)
 
 `LiveActivityPolicy.decide(...)` is a pure function of (setting on?, paired?, demo?, connected?,
 current state, next state) → start / update / end / nothing, so the whole lifecycle is testable
@@ -87,7 +87,7 @@ No polling is added. The Android phone already pushes `status` **only when somet
 (`Hub.pushStatus` dedupes per client: "every status wakes the iPhone app"), so updates arrive at the
 rate the facts change — a battery percent every so often, signal when it moves — far inside
 ActivityKit's budget (the system throttles frequent Dynamic Island updates; the budget resets daily,
-and Tether's change-driven trickle never approaches it). The one-minute link watchdog is untouched
+and Pol's change-driven trickle never approaches it). The one-minute link watchdog is untouched
 and is *not* used as an update driver. Each start/update also sets a **stale date one hour out**: if
 the app is killed and the phone later dies silently, iOS marks the activity stale instead of showing
 an hour-old battery as fresh; the system's own 8-hour activity limit is the final backstop.
@@ -109,9 +109,9 @@ has disabled Live Activities for the app in iOS Settings, starting quietly fails
 
 ## Left out, deliberately
 
-- **Push-updated activities** (`pushType: .token`): updates would need a server; Tether is
+- **Push-updated activities** (`pushType: .token`): updates would need a server; Pol is
   peer-to-peer by design. All updates are local, driven by the link.
-- **`NSSupportsLiveActivitiesFrequentUpdates`**: for sports-score-style bursts; Tether's
+- **`NSSupportsLiveActivitiesFrequentUpdates`**: for sports-score-style bursts; Pol's
   change-driven updates do not need the larger budget, and asking for it would be dishonest.
 - **A home-screen widget** with the same data: the extension ships only the `ActivityConfiguration`.
   A widget is a separate feature (it would need an App Group or a link-independent data path).

@@ -8,23 +8,23 @@ send a [problem report](#what-to-include-in-a-report) from each app instead: it 
 
 | Symptom | What to do |
 | --- | --- |
-| Link tab says *Searching* for a long time | Bluetooth on both phones; the Android phone's Tether notification should say *Advertising, waiting for iPhone*. If it says *Bluetooth off* or nothing, open Tether on the Android phone once |
+| Link tab says *Searching* for a long time | Bluetooth on both phones; the Android phone's Pol notification should say *Advertising, waiting for iPhone*. If it says *Bluetooth off* or nothing, open Pol on the Android phone once |
 | "The Android phone does not recognise this iPhone" | The pairing was removed on the Android phone: pair again (SETUP.md step 2) |
-| "Pairing code expired" | The QR code is valid for 5 minutes and once only, and is lost if Tether restarts: tap Pair iPhone again for a new one |
-| Links, then drops every few seconds | Check the link logs for the reason. Battery savers: give Tether unrestricted battery use on Android |
+| "Pairing code expired" | The QR code is valid for 5 minutes and once only, and is lost if Pol restarts: tap Pair iPhone again for a new one |
+| Links, then drops every few seconds | Check the link logs for the reason. Battery savers: give Pol unrestricted battery use on Android |
 | Drops about 40 s after a call, or in the middle of the next call ("audio stops when the screen locks") | Update the Android app. Older versions asked for a slower Bluetooth connection right after a call; some iPhone and Android pairs never answered that request, and Android dropped the link 40 s later (`status=34` in the Android app log). A call now also waits up to 10 s for the iPhone to come back instead of jumping to the phone's earpiece |
-| Nothing after an update of the Android app | Open Tether on the Android phone once (some phones do not restart its service after an update) |
+| Nothing after an update of the Android app | Open Pol on the Android phone once (some phones do not restart its service after an update) |
 
 ### Bluetooth tethering
 
-Bluetooth tethering pairs the two phones over classic Bluetooth. iOS then runs Tether's GATT connection over that
-classic link whenever it is the only one, where Tether's fast L2CAP channel cannot open, and moves it to Bluetooth LE
+Bluetooth tethering pairs the two phones over classic Bluetooth. iOS then runs Pol's GATT connection over that
+classic link whenever it is the only one, where Pol's fast L2CAP channel cannot open, and moves it to Bluetooth LE
 as soon as an LE link appears, which ends the session running at that moment. To keep one stable session, the Android
 app holds an LE link to the iPhone while a session is up (link log: *LE link held*), so iOS keeps it on LE and
 L2CAP and nothing moves underneath it. If a session does start over the classic link, the first LE link ends it
 once and the iPhone sets up again over LE within seconds.
 
-Tether never uses Bluetooth's own encryption or pairing, so the pairing made for tethering cannot break it. Older
+Pol never uses Bluetooth's own encryption or pairing, so the pairing made for tethering cannot break it. Older
 versions failed in this setup with *"PSM read failed: the encryption key size is insufficient"*, or connected and
 dropped over and over: update both apps.
 
@@ -39,7 +39,7 @@ touch Bluetooth at all and is faster.
 - **Swiped away in the app switcher** (force quit): iOS does not start the app again for Bluetooth until you open
   it yourself, so calls and texts do not reach the iPhone meanwhile (calls still ring on the Android phone, and
   show on the iPhone as missed once it links). No app can change this. When iOS lets it, the app posts a
-  "Calls paused" notification as it closes. Leave Tether in the background instead of swiping it away; it uses
+  "Calls paused" notification as it closes. Leave Pol in the background instead of swiping it away; it uses
   almost no battery while it waits.
 - **Stopped by iOS** in the background (low memory): iOS starts it again when the Android phone brings a Bluetooth
   link up, which it tries every 5 s for a minute after the link was lost, then every 30 s. Usually seconds, but
@@ -52,27 +52,27 @@ On Android 8 to 10 the phone cannot bridge call audio at all, and on Android 11 
 system allows capturing the call: see [features by Android version](devices/android-versions.md). The Call audio
 card in the Android app says which case you are in, and so does Link › Call audio on the iPhone.
 
-1. In Tether on the Android phone, the **Audio helper** must say *Running*. If not, see the next section.
+1. In Pol on the Android phone, the **Audio helper** must say *Running*. If not, see the next section.
 2. During a call, tap **Run call-audio self-test**: it lists each capture and inject path and whether it works.
 3. The Android version must be 13 or later, and the build must let the shell user intercept call audio. Not every
    manufacturer allows it. If no path works, calls still work from the iPhone but their audio stays on the
    Android phone. Please report your model and the self-test result. When the self-test shows every `capture:` row
    with "only zeros" and the inject rows routed to the phone itself (its model name instead of the call), as on a
-   Galaxy A73 5G with Android 16, the phone's software does not give Tether the call: from 1.2.2 Tether notices this
+   Galaxy A73 5G with Android 16, the phone's software does not give Pol the call: from 1.2.2 Pol notices this
    in the first seconds of a call, gives the call back to the phone (earpiece and microphone on) and says
    "blocked" in Link › Call audio, until a system update or a self-test during a call hears the call.
    A call you answer or dial on the Android phone itself always stays on it.
-   **Samsung phones with a Qualcomm chip (Galaxy A71, A73, Fold and others) on Tether 1.2.3 or older:** if calls on
-   the phone itself also lost their sound, Tether's Samsung call keys or redirect mode had left the phone's voice
+   **Samsung phones with a Qualcomm chip (Galaxy A71, A73, Fold and others) on Pol 1.2.3 or older:** if calls on
+   the phone itself also lost their sound, Pol's Samsung call keys or redirect mode had left the phone's voice
    channel stuck (`voice_start_usecase: cannot open device … Device or resource busy` in the phone's own log). Update
    to 1.2.4, which uses neither there, and restart the phone once.
-4. You hear the other side on the Android phone too: Tether silences the phone's own earpiece during a bridged call
+4. You hear the other side on the Android phone too: Pol silences the phone's own earpiece during a bridged call
    with each vendor's controls: Samsung (tested), Qualcomm and MediaTek (from their audio sources, untested), the
    voice-call volume on other phones (on Samsung phones with a Qualcomm chip both). The phone's own microphone is
    taken out of the call automatically where the phone allows it safely (see the next section). The Link tab shows it
    under **Call audio › Android phone silent**.
 5. The Link log says what the phone did not deliver: `the downlink capture … reads only zeros` or `delivered nothing`
-   (the iPhone hears nothing: the phone does not give the call's audio to Tether), `the uplink injection … is not being
+   (the iPhone hears nothing: the phone does not give the call's audio to Pol), `the uplink injection … is not being
    taken by the phone` (the other side hears nothing of the iPhone), `routed …: NOT the call's uplink` in the
    `call audio path:` line (the iPhone's voice plays on the Android phone instead of going into the call), and
    `opened … s after the start` when the call took long to get its audio.
@@ -90,9 +90,9 @@ You hear the other side, but they hear nothing (or only the Android phone's surr
 iPhone. The iPhone's voice is injected into the call's uplink by the Android phone. Things that can stop it:
 
 - **The injection did not open, or does not go into the call.** Some phones refuse it, or refuse it until the call is
-  connected (Tether waits for that), or play it on the phone's own speaker (the `call audio path:` line then says
+  connected (Pol waits for that), or play it on the phone's own speaker (the `call audio path:` line then says
   `NOT the call's uplink`, and a later line `is not being taken by the phone` when the phone takes nothing from it).
-  Once the call has its audio, Tether tries every way in: the interception API (`intercept`), the in-call music route
+  Once the call has its audio, Pol tries every way in: the interception API (`intercept`), the in-call music route
   (`telephony_tx`, also as a low-latency track) and, when neither opens, an audio-policy route (`policy_mix`), each
   checked for where Android sends it; a route the phone does not report is used only when no other one reaches the
   call. The
@@ -101,14 +101,14 @@ iPhone. The iPhone's voice is injected into the call's uplink by the Android pho
   the next method (`injection switched during the call`).
 - **The phone takes the injected voice but does not send it.** `is taken at about 14768 Hz instead of 16000 Hz` in the
   link log: the phone plays the iPhone's voice somewhere off the call's clock (seen on a Poco X3 Pro, issue #14).
-  Nothing in Tether can prove where it goes from there: please send the Android phone's problem report (below).
+  Nothing in Pol can prove where it goes from there: please send the Android phone's problem report (below).
 - **A way of keeping the phone's own microphone out of the call that the phone mishandles.** By default (**This phone's
   microphone during bridged calls: Off during calls**, Android app › Call audio, or the picker in the iPhone's Link
-  tab) Tether tries, one after the other, what this phone model has not shown to fail: Android's redirect audio modes
+  tab) Pol tries, one after the other, what this phone model has not shown to fail: Android's redirect audio modes
   (Android 13+; the phone's own microphone and earpiece leave the call), then the phone maker's own microphone switch
   (Samsung, MediaTek), and otherwise leaves the microphone on. It never uses Android's general microphone mute on its
   own: on several phones that also mutes your voice. Each step is checked during the call: when the downlink goes
-  silent, or your speech stops reaching the uplink, Tether undoes it and remembers that for the phone model (switching
+  silent, or your speech stops reaching the uplink, Pol undoes it and remembers that for the phone model (switching
   to another setting and back keeps that; choosing **Off during calls** again while it is chosen, or the self-test,
   tries the redirect modes anew). Some
   phones cannot show their uplink to this check: a redirect mode is then not used at all (not even for the rest of that
@@ -118,23 +118,23 @@ iPhone. The iPhone's voice is injected into the call's uplink by the Android pho
 - **A route into the call that the phone's audio configuration does not wire up.** On some Qualcomm phones (seen
   on a Redmi Note 8 with a custom Android 16) the interception API's uplink plays into a mixer path that does not
   exist, so the other side hears only the Android phone's own microphone (you are heard only when it lies close).
-  Tether detects this from the vendor's mixer configuration and sends your voice through the in-call music route
+  Pol detects this from the vendor's mixer configuration and sends your voice through the in-call music route
   instead; the `call audio path:` line then says `via telephony_tx (… not via intercept: this phone's audio
   configuration has no afe-proxy-playback path …)`. The self-test cannot see this case: put the Android phone in
   another room and check that the other side still hears you.
 - **The Android phone's microphone mute** (only with **Muted**). On several phones (MediaTek for certain, Qualcomm
   audio systems) muting the phone's microphone also mutes the injected voice. Where the phone maker has its own
-  microphone switch Tether uses that; on Qualcomm phones without one (Xiaomi, Redmi, Poco, OnePlus, Samsung with a
+  microphone switch Pol uses that; on Qualcomm phones without one (Xiaomi, Redmi, Poco, OnePlus, Samsung with a
   Qualcomm chip and others) Android's microphone mute is used only while your voice goes in through the in-call music
   route (`telephony_tx`): there the audio system mutes just the microphone. With the other routes it would silence
-  your voice too, so the microphone stays on and the Android app says so under **Muted**. Tether checks during each
+  your voice too, so the microphone stays on and the Android app says so under **Muted**. Pol checks during each
   call, turns the mute off when your voice does not get through and remembers it.
 - **The iPhone app lost its CallKit registration** (before 1.2.5): calls dialed on the iPhone
-  end at once and incoming calls ring but stay silent both ways until Tether is force-quit. iOS had restarted its
+  end at once and incoming calls ring but stay silent both ways until Pol is force-quit. iOS had restarted its
   call service under the running app. Versions from 1.2.5 on set CallKit up again by themselves (`CallKit: … provider
-  set up again` in the iPhone's link log); with an older one, swipe Tether away in the app switcher and open it again.
-- **The iPhone sends silence**: Tether may not use the iPhone's microphone (Settings › Privacy & Security ›
-  Microphone), or the call is muted on the iPhone. Tether asks for the microphone once it is paired; if that was
+  set up again` in the iPhone's link log); with an older one, swipe Pol away in the app switcher and open it again.
+- **The iPhone sends silence**: Pol may not use the iPhone's microphone (Settings › Privacy & Security ›
+  Microphone), or the call is muted on the iPhone. Pol asks for the microphone once it is paired; if that was
   refused, the call screen says so in yellow, the Link tab in red (**Your voice in the call** then reads "Does not
   reach"), and a call answered from the lock screen brings a notification. A microphone that delivers only silence
   for several seconds of a connected call is reported the same way, and the Link log has a `microphone:` line.
@@ -146,12 +146,12 @@ calls** avoids that where the phone allows it.
 ### The other side hears an echo of itself
 
 The Android phone's own earpiece still plays the call and its microphone, still in the call, picks it up. Samsung
-phones with a Qualcomm chip (Galaxy A73, A52s, One UI 8) ignore the voice-call mute, and Tether no longer uses
-Samsung's call keys there (they once left the phone's calls silent until a restart, 1.2.4). Tether keeps the phone's
+phones with a Qualcomm chip (Galaxy A73, A52s, One UI 8) ignore the voice-call mute, and Pol no longer uses
+Samsung's call keys there (they once left the phone's calls silent until a restart, 1.2.4). Pol keeps the phone's
 call volume at its lowest step for the whole bridged call (the `call audio path:` line shows `voice-call volume 1 of
 1–8`). If the echo stays, choose **Muted** in the Android app (Call audio › This phone's microphone): with the
 in-call music route (`telephony_tx`, which these phones use) Android's microphone mute keeps your voice in the call,
-and Tether checks that during the call. Keeping the Android phone in a bag or face down also helps.
+and Pol checks that during the call. Keeping the Android phone in a bag or face down also helps.
 
 What to do:
 
@@ -165,7 +165,7 @@ What to do:
    - `mic:call_redirect` (and `mic:call_screening` where the phone declares it): the phone's microphone level, the
      tone and the downlink without and with that mode, and a verdict: `ok` (the microphone left the call, or the tone
      still gets through), `no-effect` (the microphone stays in the call), `breaks-uplink` / `breaks-downlink` (a
-     direction went silent), `refused`, `unverified` (this phone shows neither). Tether remembers it for the model.
+     direction went silent), `refused`, `unverified` (this phone shows neither). Pol remembers it for the model.
    - `inject:<method>, phone mic muted`: the working method once more with the microphone muted.
 3. Open **Link › Link log** on the iPhone (or **Call audio › Link log** on the Android phone). Each call writes a line
    starting `call audio path:` (whether the uplink injection opened, with which method, what the microphone does),
@@ -187,7 +187,7 @@ What to do:
   **Start**. Without Wi-Fi the Call audio card (and the iPhone's Link tab) says the helper cannot start because the
   phone is not on Wi-Fi; on a phone that has no Wi-Fi at all, use TCP debugging (SETUP.md).
 - With TCP debugging (SETUP.md): the TCP mode is lost on every phone restart; connect USB and run `adb tcpip 5555`
-  again, accept the key prompt, then tap **Start**. If you used another port, Tether only tries the one it was
+  again, accept the key prompt, then tap **Start**. If you used another port, Pol only tries the one it was
   enabled with (default 5555).
 - If the phone forgot the Wireless debugging pairing (some updates do), pair again (SETUP.md, Wireless debugging).
 - From a computer, `tools/start-helper.sh` starts the helper over USB `adb` as a fallback.
@@ -204,7 +204,7 @@ Wi-Fi".
 ## Mobile data shows off although it is on
 
 Fixed after 1.2.5 (#14): the switch read Android's global setting, which dual-SIM phones on some ROMs (seen on a Poco
-X3 Pro with a custom ROM) never update; Tether now asks the phone service for the data SIM, then that SIM's own
+X3 Pro with a custom ROM) never update; Pol now asks the phone service for the data SIM, then that SIM's own
 setting. On an older version, the switch itself still works: the state is only shown wrong.
 
 ## The iPhone app stopped opening
@@ -222,9 +222,9 @@ Android phone disappear from the iPhone at the next sync.
 Send a **problem report** from each app and attach the files to the issue. Make it right after the problem happened
 (for call or audio problems, right after the call):
 
-- **Android phone:** Tether › **Help** › **Send a problem report** › Share (a `.txt` file) or Copy.
+- **Android phone:** Pol › **Help** › **Send a problem report** › Share (a `.txt` file) or Copy.
 - **iPhone:** **Link › Send a problem report**.
-- **Tether Client:** **Link › Send a problem report**.
+- **Pol Client:** **Link › Send a problem report**.
 
 One file holds what is needed to find a problem with setup, pairing, link drops, calls, call audio, texts, contacts or
 tethering: the app version, the phone and its Android version (and One UI on Samsung), each setup step, the link and

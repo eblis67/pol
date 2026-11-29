@@ -1,6 +1,6 @@
-# Kotlin / JVM library: tether-core
+# Kotlin / JVM library: pol-core
 
-`tether-core` is the Tether protocol for Kotlin and Java: pairing codes, the handshake, the encrypted record layer,
+`pol-core` is the Pol protocol for Kotlin and Java: pairing codes, the handshake, the encrypted record layer,
 control messages and audio frames, and the voice codecs. It is a plain Kotlin/JVM library (JVM 17) and runs on
 Android, desktops, servers and Linux. It brings no transport: you move bytes over Bluetooth LE (L2CAP or GATT, as the
 apps do), a socket or memory. The wire format is [protocol/PROTOCOL.md](../protocol/PROTOCOL.md).
@@ -9,7 +9,7 @@ The Android phone app (`android/app`) and the Android client (`android/client`) 
 
 ## Install
 
-Coordinates: `com.github.amirwmr.tether:tether-core:<version>`. The version is the repository's `VERSION` file
+Coordinates: `com.github.eblis67.pol:pol-core:<version>`. The version is the repository's `VERSION` file
 (a release tag on JitPack); builds without one are `<VERSION>-SNAPSHOT`.
 
 **JitPack** (released tags):
@@ -18,17 +18,17 @@ Coordinates: `com.github.amirwmr.tether:tether-core:<version>`. The version is t
 // settings.gradle.kts
 dependencyResolutionManagement { repositories { mavenCentral(); maven("https://jitpack.io") } }
 // build.gradle.kts
-dependencies { implementation("com.github.amirwmr.tether:tether-core:<tag>") }
+dependencies { implementation("com.github.eblis67.pol:pol-core:<tag>") }
 ```
 
 **Local build** (any commit, no Android SDK needed):
 
 ```sh
-cd android && ./gradlew -Ptether.libraryOnly=true :core:publishToMavenLocal
+cd android && ./gradlew -Ppol.libraryOnly=true :core:publishToMavenLocal
 ```
 
-then add `mavenLocal()` to your repositories and depend on `com.github.amirwmr.tether:tether-core:1.2.0-SNAPSHOT`
-(or the version in `VERSION`). `-Ptether.libraryOnly=true` (or `TETHER_LIBRARY_ONLY=true`) configures only the library.
+then add `mavenLocal()` to your repositories and depend on `com.github.eblis67.pol:pol-core:1.2.0-SNAPSHOT`
+(or the version in `VERSION`). `-Ppol.libraryOnly=true` (or `POL_LIBRARY_ONLY=true`) configures only the library.
 
 Dependencies it brings: Concentus (pure-Java Opus, BSD) and `org.json:json`.
 
@@ -36,17 +36,17 @@ Dependencies it brings: Concentus (pure-Java Opus, BSD) and `org.json:json`.
 
 | | JVM (desktop, server) | Android |
 | --- | --- | --- |
-| Dependency | `tether-core` as above | `tether-core` with `exclude(group = "org.json")`: Android has org.json built in, and the extra copy fails lint (`DuplicatePlatformClasses`) |
+| Dependency | `pol-core` as above | `pol-core` with `exclude(group = "org.json")`: Android has org.json built in, and the extra copy fails lint (`DuplicatePlatformClasses`) |
 | Keys | `P256.generate()` (JCA) | the same, or an AndroidKeyStore `PrivateKey` for `PeripheralHandshake` |
 | Opus | `OpusCodec` (Concentus) | the same; `MediaCodecOpus` (platform MediaCodec) is in the Android module `android/core-android`, in this repository only |
 
 ```kotlin
-implementation("com.github.amirwmr.tether:tether-core:<tag>") { exclude(group = "org.json") } // Android
+implementation("com.github.eblis67.pol:pol-core:<tag>") { exclude(group = "org.json") } // Android
 ```
 
 ## API overview
 
-Package `app.tether.core`:
+Package `app.pol.core`:
 
 | Type | What it is |
 | --- | --- |
@@ -62,7 +62,7 @@ Package `app.tether.core`:
 | `ReportScrubber`, `ProblemReport` | Problem reports in the apps' shared format: the scrubber removes phone numbers, e-mail, names you pass, full Bluetooth / MAC addresses (last two bytes kept), IP addresses, IMEI-like runs and keys, and leaves timestamps, versions and figures alone; the builder writes the header and sections and keeps the newest log lines within about 1 MB |
 | `AudioFrame`, `G711` | The audio channel frame `codec ‖ seq ‖ payload`; µ-law |
 
-Package `app.tether.audio`: `VoiceCodec`, `OpusCodec` (16 kHz, 20 ms, 32 kbps VOIP), `PcmuCodec`, `Resample`.
+Package `app.pol.audio`: `VoiceCodec`, `OpusCodec` (16 kHz, 20 ms, 32 kbps VOIP), `PcmuCodec`, `Resample`.
 
 A client session in short:
 
@@ -77,7 +77,7 @@ transport.write(session.seal(Proto.CH_CONTROL, Message(T.PING, JSONObject().put(
 val (channel, bytes) = session.open(reader.next()!!)
 ```
 
-API reference (Dokka): `cd android && ./gradlew -Ptether.libraryOnly=true :core:dokkaGenerate`, then open
+API reference (Dokka): `cd android && ./gradlew -Ppol.libraryOnly=true :core:dokkaGenerate`, then open
 `android/core/build/dokka/html/index.html`. The published artifact carries it as its javadoc jar.
 
 ## Writing a client
@@ -96,7 +96,7 @@ active, `status.helper.audio`, audio gaps with Bluetooth tethering) are the same
 
 ## Stability
 
-The public API is every public declaration in `app.tether.core` and `app.tether.audio` of `tether-core`. Within a
+The public API is every public declaration in `app.pol.core` and `app.pol.audio` of `pol-core`. Within a
 major version, it changes only by additions; a removal or an incompatible change goes to a new major version and is
 named in CHANGELOG.md. The wire format is versioned separately (`Proto.VERSION`, PROTOCOL.md): installed apps keep
 talking to each other across library releases. Not covered: `android/core-android`, test helpers, and anything

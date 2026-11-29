@@ -4,35 +4,35 @@ Install both apps first ([BUILD.md](BUILD.md)). Keep both phones near each other
 
 ## 1. Android phone
 
-Open **Tether**. Its main screen has four cards (iPhone link, Setup, Call audio, Help); work through **Setup** from top
+Open **Pol**. Its main screen has four cards (iPhone link, Setup, Call audio, Help); work through **Setup** from top
 to bottom. **Help › Send a problem report** makes the file to attach when something does not work.
 
 | Step | What it does | Why |
 | --- | --- | --- |
 | Permissions | Grants SMS, contacts, call log, phone, notifications and nearby devices (Bluetooth) | To read and send texts, show calls and contacts, and advertise over Bluetooth |
-| Default phone app | Makes Tether the phone's dialer | Android only lets the default phone app see and control calls. Your usual dialer still works for calls you place on the phone itself; Tether shows its own call screen there |
-| Unrestricted battery use | Exempts Tether from battery optimisation | So Android does not stop the link in the background |
-| Wireless debugging | Pairs Tether with the phone's own Wireless debugging (see below) | Needed only for call audio and the network switches |
+| Default phone app | Makes Pol the phone's dialer | Android only lets the default phone app see and control calls. Your usual dialer still works for calls you place on the phone itself; Pol shows its own call screen there |
+| Unrestricted battery use | Exempts Pol from battery optimisation | So Android does not stop the link in the background |
+| Wireless debugging | Pairs Pol with the phone's own Wireless debugging (see below) | Needed only for call audio and the network switches |
 
 The app also walks through this as an in-app **setup guide**: it opens on first launch, shows the extra steps
 your phone's maker needs (auto-start, the maker's own battery setting, Samsung's never-sleeping list, locking
-Tether in recent apps), and can be reopened any time from the Setup card. [SETUP-WIZARD.md](SETUP-WIZARD.md)
+Pol in recent apps), and can be reopened any time from the Setup card. [SETUP-WIZARD.md](SETUP-WIZARD.md)
 says why each maker step exists and which ones the app can check itself.
 
-Your default **SMS** app can stay as it is (for example Google Messages). Tether reads and sends texts through the
+Your default **SMS** app can stay as it is (for example Google Messages). Pol reads and sends texts through the
 system; marking texts read and deleting them works without being the SMS app.
 
 ### Wireless debugging (call audio and switches)
 
 Bridging call audio and switching mobile data, hotspot, tethering or airplane mode needs permissions only Android's
-shell user has. Tether gets them the way a computer would: it pairs with the phone's own Wireless debugging and
+shell user has. Pol gets them the way a computer would: it pairs with the phone's own Wireless debugging and
 starts a small helper as the shell user. Nothing leaves the phone.
 
 1. Enable Developer options (Settings › About phone › tap Build number seven times).
 2. Connect the phone to any Wi-Fi network (Wireless debugging only runs on Wi-Fi; the helper is started over it).
-3. In Tether, tap **Pair** next to Wireless debugging. Developer options opens and a Tether notification appears.
+3. In Pol, tap **Pair** next to Wireless debugging. Developer options opens and a Pol notification appears.
 4. In Developer options › Wireless debugging, turn it on, tap **Pair device with pairing code**, and type the
-   six-digit code into the Tether notification.
+   six-digit code into the Pol notification.
 5. The **Audio helper** line in the Call audio card turns to "Running".
 
 ### Call audio without Wi-Fi: keep USB debugging on
@@ -51,18 +51,18 @@ the Call audio card, the iPhone and the client say "not on Wi-Fi" until it can s
 ### TCP debugging (Android 8 to 10, or no Wi-Fi)
 
 Android 8 to 10 have no Wireless debugging, and Wireless debugging also needs a Wi-Fi network the phone trusts. For those
-cases Tether can use adb's older TCP mode on the phone itself. It is off until you enable it:
+cases Pol can use adb's older TCP mode on the phone itself. It is off until you enable it:
 
 1. Connect the phone to a computer with USB once (USB debugging on) and run `adb tcpip 5555`.
 2. Accept the key prompt on the phone (tick Always allow).
-3. In Tether, tap **Enable** next to TCP debugging. Tether connects to `127.0.0.1:5555`, grants itself what it needs
+3. In Pol, tap **Enable** next to TCP debugging. Pol connects to `127.0.0.1:5555`, grants itself what it needs
    and starts the helper. Wireless debugging is tried first where the phone has it; the TCP mode is the fallback.
 
 The TCP mode is lost when the phone restarts: run `adb tcpip 5555` again after every restart (the helper does not
-start until you do). `adb usb` switches it off; **Turn off** in Tether stops Tether using it. Read the security note
+start until you do). `adb usb` switches it off; **Turn off** in Pol stops Pol using it. Read the security note
 in [SECURITY.md](../SECURITY.md) first.
 
-After a phone restart Tether starts the helper again by itself when Wi-Fi is on (with TCP debugging, once you have run
+After a phone restart Pol starts the helper again by itself when Wi-Fi is on (with TCP debugging, once you have run
 `adb tcpip` again; that also works without Wi-Fi, over 127.0.0.1). On Android 8 to 10 the helper cannot bridge call
 audio (see [features by Android version](devices/android-versions.md)); on Android 11 and 12 it uses a best-effort path. On some Android builds the shell user is not allowed to
 intercept call audio; then calls are still controlled from the iPhone and their audio stays on the Android phone.
