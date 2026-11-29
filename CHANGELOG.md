@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 1.0.2 — 2026-11-29
+
+- **Fix: the app still closed at once on opening — the real cause, found from
+  the `Pol-crash.txt` file the previous build recorded.** When the link
+  service started, it registered a broadcast listener the old way, without
+  the export flag Android 14 and later require; the system refused it and
+  the service (and with it the app) went down on every start. All broadcast
+  listeners in the app and the client now register with the flag. Nothing
+  else changes.
+
 ## 1.0.1 — 2026-11-29
 
 - **Fix: the app closed at once on a fresh install** (it could not be opened

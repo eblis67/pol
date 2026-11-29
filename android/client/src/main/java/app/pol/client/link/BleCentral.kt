@@ -23,6 +23,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.ParcelUuid
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import app.pol.core.AudioFrame
 import app.pol.core.Message
 import app.pol.core.PairingCode
@@ -113,7 +114,7 @@ class BleCentral(private val ctx: Context, private val identity: Identity, priva
     fun start() = h.post {
         if (!started) {
             started = true
-            ctx.registerReceiver(btReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+            ContextCompat.registerReceiver(ctx, btReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
             h.postDelayed(tick, TICK_MS)
         }
         startIfReady()

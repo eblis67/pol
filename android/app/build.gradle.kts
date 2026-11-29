@@ -78,6 +78,7 @@ dependencies {
     implementation(project(":helper"))
     implementation(project(":core")) { exclude(group = "org.json") } // protocol and codecs, shared with the Android client
     implementation("com.google.zxing:core:3.5.4")
+    implementation("androidx.core:core-ktx:1.16.0")   // ContextCompat.registerReceiver with the export flag (Android 14+ requirement)
     implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
     implementation("org.conscrypt:conscrypt-android:2.9.0")
     implementation("org.bouncycastle:bcpkix-jdk15to18:1.87")

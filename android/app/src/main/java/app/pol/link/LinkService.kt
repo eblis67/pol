@@ -24,6 +24,7 @@ import app.pol.PolApp
 import app.pol.adb.Adb
 import app.pol.telecom.TestConnectionService
 import app.pol.ui.MainActivity
+import androidx.core.content.ContextCompat
 import org.json.JSONObject
 
 /** Foreground service that keeps the BLE peripheral and the hub alive. */
@@ -45,17 +46,21 @@ class LinkService : Service() {
         app.hub.addListener(uiListener)
         ble = BlePeripheral(this) { t -> app.hub.onTransport(t) }
         startBle()
-        registerReceiver(btReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+        // Flagged registration (RECEIVER_NOT_EXPORTED) is mandatory on Android 14+ for any filter that
+        // is not exclusively system broadcasts — the acl filter below carries a non-system action, and
+        // the unflagged 2-arg form threw SecurityException at service creation (the 1.0.x crash loop).
+        // All senders here are the system itself, so NOT_EXPORTED changes nothing else.
+        ContextCompat.registerReceiver(this, btReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
         LinkLog.init(this)
         LinkLog.add("service started")
-        registerReceiver(aclReceiver, IntentFilter().apply {
+        ContextCompat.registerReceiver(this, aclReceiver, IntentFilter().apply {
             addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED)
             addAction(android.bluetooth.BluetoothDevice.ACTION_BOND_STATE_CHANGED)
             addAction("android.bluetooth.pan.profile.action.CONNECTION_STATE_CHANGED")
             addAction("android.net.conn.POL_STATE_CHANGED")
-        })
-        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
         watchWifi()
         runCatching { TestConnectionService.register(this) }
     }
