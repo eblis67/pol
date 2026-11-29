@@ -19,7 +19,7 @@ class LinkSecurityTest {
     }
 
     @Test fun peripheralSourceUsesNoEncryptedPermissionOrSecureL2cap() {
-        val raw = listOf("src/main/java/app/tether/link/BlePeripheral.kt", "app/src/main/java/app/tether/link/BlePeripheral.kt")
+        val raw = listOf("src/main/java/app/pol/link/BlePeripheral.kt", "app/src/main/java/app/pol/link/BlePeripheral.kt")
             .map(::File).first { it.exists() }.readText()
         // The only mention of encrypted permissions allowed is the block that cross-checks LinkSecurity's constants.
         val code = raw.replace(Regex("val androidMask[\\s\\S]*?securityCheck = "), "securityCheck = ")

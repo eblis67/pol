@@ -50,7 +50,7 @@ final class ContractTests: XCTestCase {
     func testMsgTypeKotlinTAndProtocolAgree() throws {
         let swift = ContractFixtures.quotedTypes(in: try ContractFixtures.text("ios/PolCore/Sources/PolCore/Messages.swift"),
                                                  from: "public enum MsgType {", to: "\n}")
-        let kotlin = ContractFixtures.quotedTypes(in: try ContractFixtures.text("android/core/src/main/java/app/tether/core/Messages.kt"),
+        let kotlin = ContractFixtures.quotedTypes(in: try ContractFixtures.text("android/core/src/main/java/app/pol/core/Messages.kt"),
                                                   from: "object T {", to: "\n}")
         let spec = try ContractFixtures.protocolTypes()
         XCTAssertEqual(swift, kotlin, "MsgType and Kotlin T differ")

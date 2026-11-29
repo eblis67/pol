@@ -19,7 +19,7 @@ import java.io.File
  * it passes every core type back.
  */
 class ExtensionHookTest {
-    private val hub = File("src/main/java/app/tether/link/Hub.kt").readText()
+    private val hub = File("src/main/java/app/pol/link/Hub.kt").readText()
     private val onMessage = hub.substringAfter("override fun onMessage(c: Connection, m: Message) {").substringBefore("\n    // -----")
 
     @Test fun extensionsAreReachedOnlyFromTheFallbackOfTheSwitch() {
@@ -41,7 +41,7 @@ class ExtensionHookTest {
         assertTrue("status fields per client", "extensions.statusFor(ext(c))" in hub)
         assertTrue("a closed link ends its extension sessions", "extLinks.remove(c)?.let(extensions::linkDown)" in hub)
         assertTrue("the phone's extension list is registered", "for (e in phoneExtensions(app))" in hub)
-        val list = File("src/main/java/app/tether/ext/PhoneExtensions.kt").readText()
+        val list = File("src/main/java/app/pol/ext/PhoneExtensions.kt").readText()
         assertTrue("the built-in echo is on it", "EchoExtension()" in list)
     }
 
