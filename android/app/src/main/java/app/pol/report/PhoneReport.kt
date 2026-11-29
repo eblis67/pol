@@ -12,6 +12,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
+import app.pol.CrashTrap
 import app.pol.PolApp
 import app.pol.adb.Adb
 import app.pol.audio.DiagStore
@@ -67,7 +68,7 @@ object PhoneReport {
         }
         r.log("App log", appLog)
         // Crashes and guarded startup failures (CrashTrap): present only when the trap caught something.
-        app.pol.CrashTrap.read(app)?.let { crashes ->
+        CrashTrap.read(app)?.let { crashes ->
             r.log("Crash log (Pol-crash.txt)", crashes.lines().filter { it.isNotBlank() })
         }
         return r
