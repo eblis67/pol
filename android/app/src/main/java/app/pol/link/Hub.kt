@@ -1,0 +1,1728 @@
+package app.pol.link
+
+import app.pol.core.LinkPolicy
+import app.pol.core.ext.FilesExtension
+import app.pol.ext.FilesFeature
+import android.os.SystemClock
+import android.util.Log
+import app.pol.PolApp
+import app.pol.adb.Adb
+import app.pol.audio.AudioRestart
+import app.pol.audio.CallAudioReport
+import app.pol.audio.DiagStore
+import app.pol.audio.HelperBridge
+import app.pol.audio.OpusCodec
+import app.pol.audio.Spacing
+import app.pol.audio.PcmuCodec
+import app.pol.audio.VoiceCodec
+import app.pol.core.AudioFrame
+import app.pol.core.CallInfo
+import app.pol.core.Ext
+import app.pol.core.Feature
+import app.pol.core.FeatureSettings
+import app.pol.core.Message
+import app.pol.core.T
+import app.pol.core.ext.ExtensionLink
+import app.pol.core.ext.ExtensionRegistry
+import app.pol.ext.phoneExtensions
+import app.pol.core.idRanges
+import app.pol.core.paginate
+import app.pol.data.ContactsRepo
+import app.pol.data.SmsParts
+import app.pol.data.Ussd
+import app.pol.data.UssdCode
+import app.pol.telecom.FindPhone
+import app.pol.telecom.RingerControl
+import app.pol.telecom.CallRegistry
+import app.pol.helper.AudioMethods
+import app.pol.helper.CallAudio
+import app.pol.helper.LocalMutes
+import app.pol.helper.MethodChoice
+import app.pol.helper.MicPath
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import app.pol.core.Phone as PhoneEntry
+
+/** Routes everything between the iPhone link, the phone's data, calls and call audio. */
+class Hub(private val app: PolApp) : ConnectionListener {
+    companion object {
+        const val TAG = "Pol"
+        const val PAGE_WEIGHT = 12_000
+        /** Before the phone-mic setting: "mute this phone's microphone during bridged calls" (true reads as "mute"). */
+        const val PREF_MIC_MUTE = "phone_mic_mute"
+        /** "This phone's microphone during bridged calls": MicPath.Setting auto (default) | mute | open (issue #2). */
+        const val PREF_MIC = "phone_mic"
+        /** The speaker/microphone fallback (docs/CALL-AUDIO.md): calls are controlled from the client, never bridged. */
+        const val PREF_AUDIO_FALLBACK = "audio_fallback"
+        const val PREF_CALL_SCREEN = "call_screen_bridged"
+        /** Debug flag (adb): validate send/dial/add without touching the radio or the provider. */
+        @Volatile var dryRun = false
+    }
+
+    /** Every connected client (the protocol allows several; today the iPhone). */
+    val conns = CopyOnWriteArrayList<Connection>()
+    /** The client call audio goes to, else any connected client (UI / notification). */
+    val conn: Connection? get() = audio.target ?: targets().firstOrNull()
+    val helper = HelperBridge(app)
+    /** "Share VPN" proxy on the tethering interfaces (see ShareProxy). */
+    val share = ShareProxy(app).apply {
+        sharing = app.prefs.getBoolean("share_vpn", false)
+        bypass = ProxyRequests.sanitizeBypass(
+            runCatching { JSONArray(app.prefs.getString("share_bypass", "[]")).let { a -> (0 until a.length()).map { a.optString(it) } } }
+                .getOrDefault(emptyList()))
+    }
+    /**
+     * Control panel state (protocol §5.4): this phone is the source of truth. Persisted across restarts,
+     * every feature OFF until the owner switches it on here or from a client. Loaded after [share] because
+     * applying it gates the proxy.
+     */
+    var features: FeatureSettings = FeatureSettings.of(
+        runCatching { JSONObject(app.prefs.getString("features", null) ?: "") }.getOrNull())
+        private set
+
+    /** Persist the panel state and make everything follow it: gates, the status' tools, clients, the UI. */
+    private fun applyFeatures(announce: Boolean = true) {
+        app.prefs.edit().putString("features", features.json().toString()).apply()
+        // Internet sharing off: the proxy service does not run at all, and its switch reads off.
+        share.serviceEnabled = features.isOn(Feature.INTERNET)
+        share.sharing = features.isOn(Feature.INTERNET) && app.prefs.getBoolean("share_vpn", false)
+        share.refresh()
+        shareFailSafe(share.sharing)
+        // File transfer off: the extension is switched off in the registry — not announced, its types
+        // refused, any open transfer stopped (registry setEnabled, §5.4).
+        extensions.setEnabled(Ext.FILES, features.isOn(Feature.FILES))
+        // The call-audio catalogue layer gates the speaker/mic fallback: a flip either way reconciles
+        // a running call (handed to this phone, or bridged again).
+        audioCtl.execute { audio.reconcile() }
+        if (!features.isOn(Feature.FIND) && finder.active) finder.stop()
+        if (announce) broadcast(Message(T.FEATURES_STATE, features.json()))
+        bg { pushStatus() }
+        refresh()
+    }
+
+    /** A switch flipped on this phone itself (its control panel): clients follow at once. */
+    fun setFeature(id: String, on: Boolean) {
+        if (features.isOn(id) == on) return
+        features = features.with(id, on)
+        Log.i(TAG, "panel: $id -> $on (rev ${features.rev})")
+        applyFeatures()
+    }
+    /** Carrier codes, "find my phone" and the ringer (iPhone Link tab › Phone). */
+    val ussd = Ussd(app)
+    private val ussdBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    val ringer = RingerControl(app)
+    val finder = FindPhone(app).apply {
+        onChange = { on -> broadcast(Message(T.PHONE_FINDING, JSONObject().put("on", on))) }
+    }
+    private val work = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "hub") }
+    /** Call-audio control runs apart from sync/status work so it is never queued behind a big sync. */
+    private val audioCtl = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "audio-ctl") }
+    private class SmsRequest(val connection: Connection, val replyTo: Int, val parts: SmsParts = SmsParts())
+    private val smsRequests = ConcurrentHashMap<Int, SmsRequest>()
+    /** Texts that arrived while no client was connected: held for the next connect, never dropped. */
+    private val pendingSms = PendingSms()
+    /** Client read marks are retried promptly after a refused provider write, and periodically as a backstop. */
+    private val readSync = SmsReadSync(
+        unreadCount = { thread, upTo -> app.sms.unreadCount(thread, upTo) },
+        markRead = { thread, upTo -> app.sms.markRead(thread, upTo) },
+        grantWrite = { Adb.allowSmsWrite(app) },
+        schedule = { delayMs, retry -> work.schedule({ retry() }, delayMs, TimeUnit.MILLISECONDS) },
+    )
+    private val smsRequestIds = java.util.concurrent.atomic.AtomicInteger(System.nanoTime().toInt() ushr 1)
+    private val listeners = CopyOnWriteArrayList<() -> Unit>()
+    val audio = AudioSession()
+
+    /** Whether the phone shows its own call screen for the call now (the "show it while bridged" setting, AudioOwner). */
+    fun showsCallScreen(): Boolean =
+        AudioOwner.showsPhoneScreen(app.prefs.getBoolean(PREF_CALL_SCREEN, true), audio.owner, helper.audioBlocked())
+    private val radioPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val endedSent = ConcurrentHashMap<String, Long>()
+    private val unreadPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** The unread key last actually delivered to a client; null means never sent (an empty list's key is
+     *  "", which must not look "already sent" - that was the stuck-at-412-unread bug). */
+    @Volatile private var lastUnread: String? = null
+    /** Slow helper work (network switches up to ~50 s, self-test up to 40 s) runs here, not on the hub thread
+     *  that SMS sends, reads, deletes and sync share. */
+    private val slow = Executors.newSingleThreadExecutor { r -> Thread(r, "hub-slow") }
+    /** sms.unread: the Android phone's unread incoming ids; `all` false when capped (then only newer ones are known). */
+    private fun unreadMessage(ids: List<Long>) = Message(T.SMS_UNREAD, JSONObject().put("ids", JSONArray(ids)).put("all", ids.size < 3000))
+
+    /** Push the unread mirror, but only mark it sent when a client is actually listening: a broadcast
+     *  nobody heard is retried on the next change, on the next connect and every minute, so the mirror
+     *  cannot get stuck stale (the lost-broadcast bug behind the stuck unread count). */
+    private fun pushUnread() {
+        val ids = app.sms.unreadIds() ?: return
+        val key = ids.joinToString(",")
+        if (key == lastUnread) return
+        if (targets().isEmpty()) return
+        broadcast(unreadMessage(ids))
+        lastUnread = key
+    }
+
+    /** Periodic backstop for read marks whose prompt retry was refused. */
+    private fun retryReadMarks() {
+        val result = readSync.retry()
+        if (result.landed > 0) LinkLog.add("read marks applied (${result.landed} conversation(s))")
+        else if (result.pending > 0) Log.i(TAG, "read marks still pending: ${result.pending} (grant: ${result.grant})")
+    }
+
+    private fun slowBg(block: () -> Unit) = slow.execute { try { block() } catch (t: Throwable) { Log.e(TAG, "hub task failed", t) } }
+    @Volatile var lastSelftest: JSONObject? = null; private set
+
+    /** Runs on the hub thread; exceptions are logged instead of vanishing inside the executor. */
+    private fun bg(block: () -> Unit) = work.execute {
+        try { block() } catch (t: Throwable) { Log.e(TAG, "hub task failed", t) }
+    }
+
+    /** Extensions (protocol §7, docs/EXTENDING.md): their handlers run on their own thread, never on a link's reader. */
+    private val extThread = Executors.newSingleThreadExecutor { r -> Thread(r, "ext") }
+    val extensions = ExtensionRegistry(log = { Log.i(TAG, "ext: $it") }, clock = SystemClock::elapsedRealtime,
+        dispatch = { extThread.execute(it) }, onStatusChanged = { bg { pushStatus() } }).apply {
+        for (e in phoneExtensions(app)) runCatching { register(e) }.onFailure { Log.e(TAG, "extension not registered", it) }
+    }
+    private val extLinks = ConcurrentHashMap<Connection, ExtensionLink>()
+
+    /** The transcript hash of the session behind an extension [link] (x.tether.files' key material). */
+    fun transcriptHashFor(link: ExtensionLink): ByteArray? =
+        extLinks.entries.firstOrNull { it.value === link }?.key?.transcriptHash
+
+    /** File transfer (x.tether.files): the feature around the registered extension (offers, stores, progress). */
+    val filesFeature: FilesFeature = FilesFeature(app, this,
+        extensions.extensions.filterIsInstance<FilesExtension>().single())
+
+    /** A connection as the extensions see it. Unsolicited extension messages follow the broadcast rules (test isolation). */
+    private fun ext(c: Connection): ExtensionLink = extLinks.getOrPut(c) {
+        object : ExtensionLink {
+            override val peerName get() = c.name
+            override val peerKind get() = c.kind
+            override val transport get() = c.transport.label
+            override val inCall get() = audio.running && audio.target === c
+            override val dry get() = dry(c)
+            override fun send(m: Message): Boolean {
+                if (!c.isUp || (m.re == null && c !in targets())) return false
+                c.send(m); return true
+            }
+        }.also { extensions.linkUp(it) }
+    }
+
+    fun addListener(l: () -> Unit) = listeners.add(l)
+    fun removeListener(l: () -> Unit) = listeners.remove(l)
+    fun refresh() = listeners.forEach { runCatching { it() } }
+
+    private val started = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Once per process: a recreated LinkService must not add a second set of listeners and timers. */
+    fun startBackground() {
+        if (!started.compareAndSet(false, true)) return
+        applyFeatures(announce = false)   // the panel state gates the proxy before its refresh loop starts
+        extensions.start()
+        helper.listen()
+        helper.onChange = { refresh(); bg { pushStatus() } }
+        helper.onInfo = { audio.onHelperInfo(it) }
+        helper.onUplink = { audio.onHelperUplink(it) }
+        helper.onMic = { audio.onHelperMic(it) }
+        helper.onPath = { audio.onHelperPath(it) }
+        helper.onDiag = { audio.onHelperDiag(it) }
+        // Airplane mode switched on from a client before a restart: keep the fail-safe running.
+        if (app.prefs.getBoolean("airplane_by_pol", false)) bg { airplaneFailSafe(true) }
+        // Share VPN left on across a restart: its auto-off countdown keeps running too.
+        if (share.sharing) bg { shareFailSafe(true) }
+        // Call events go out from the Telecom callback itself, ahead of anything queued (ring latency).
+        CallRegistry.addListener { info -> onCall(info) }
+        app.sms.observe { s ->
+            if (forwardable(s)) {
+                val ts = targets(real = !TestGuards.isTestNumber(s.addr))
+                if (ts.isEmpty()) {
+                    // No client is connected to take it now and the live send is one-shot: hold the text
+                    // (pushed on the next connect, in onEstablished) instead of the text waiting until the
+                    // app is next opened. No LE pulse here on purpose: the regular reconnect rhythm brings
+                    // the iPhone back, and extra pulses fought the link (connect/disconnect flapping).
+                    pendingSms.add(s)
+                } else ts.forEach { if (!app.lists.isMuted(s.thread)) wake(it); it.send(Message(T.SMS_NEW, JSONObject().put("item", s.json()))) }
+            }
+        }
+        // Start from the newest row now, so the first call logged after a restart is pushed live too.
+        bg { if (lastCallId < 0) lastCallId = app.callLog.since(0, 1).lastOrNull()?.id ?: 0 }
+        app.callLog.observe { bg { pushRecentCalls() } }
+        // Read on the Android phone itself (or by its SMS app): the iPhone follows, at most every 2 s.
+        app.sms.changeListener = {
+            if (unreadPushPending.compareAndSet(false, true)) work.schedule({
+                unreadPushPending.set(false)
+                pushUnread()
+            }, 2, TimeUnit.SECONDS)
+        }
+        // Signal / network type changes reach the iPhone within ~2 s (several changes at once send one status).
+        app.sims.watch { if (radioPushPending.compareAndSet(false, true)) work.schedule({ radioPushPending.set(false); runCatching { pushStatus() } }, 2, TimeUnit.SECONDS) }
+        work.scheduleWithFixedDelay({ runCatching { pushStatus(); watchdog() }.onFailure { Log.e(TAG, "watchdog", it) } }, 60, 60, TimeUnit.SECONDS)
+        work.scheduleWithFixedDelay({ runCatching { pushUnread() }; runCatching { retryReadMarks() } }, 60, 60, TimeUnit.SECONDS)
+        work.scheduleWithFixedDelay({ runCatching { stallCheck() } }, 5, 5, TimeUnit.SECONDS)
+        work.scheduleWithFixedDelay({ runCatching { lePulse() } }, LinkPolicy.PULSE_EVERY_S, LinkPolicy.PULSE_EVERY_S, TimeUnit.SECONDS)
+        pulseBurst()   // a restart drops the iPhone's session like an app close does
+        audioCtl.scheduleWithFixedDelay({ runCatching { audio.reconcile() }.onFailure { Log.e(TAG, "audio reconcile", it) } }, 1, 1, TimeUnit.SECONDS)
+        audioCtl.execute { keepHelperWarm() }
+        // Follow the hotspot / Bluetooth PAN coming and going (the proxy and its PAC answer there only).
+        work.scheduleWithFixedDelay({ runCatching { share.refresh() }; runCatching { LinkService.running?.peripheral?.ensureAdvertising() } }, 2, 10, TimeUnit.SECONDS)
+        // JIT-compile the Opus encoder/decoder now: cold, the first seconds of a call cost 3-4× more per frame.
+        Thread({ runCatching { OpusCodec().apply { repeat(300) { i -> encode(ShortArray(320) { ((it * 37 + i) % 2000 - 1000).toShort() }).forEach { f -> decode(f) } } } } }, "opus-warmup")
+            .apply { priority = Thread.MIN_PRIORITY }.start()
+    }
+
+    // ------------------------------------------------------------------ connection lifecycle
+
+    /** Set by on-device tests: only this transport may hold the link while it is set. */
+    @Volatile var exclusive: Transport? = null
+    /** Same for tests with several fake clients at once (call hand-over). */
+    @Volatile var exclusiveSet: Set<Transport>? = null
+
+    /** Dry run (debug) touches only the test session's connections, never a real client linked meanwhile. */
+    private fun dry(c: Connection) = TestGuards.isDry(c.transport.dry, dryRun, admits(c))
+
+    override fun admits(c: Connection) = exclusive.let { it == null || it === c.transport } &&
+        exclusiveSet.let { it == null || c.transport in it }
+
+    /** Clients that get broadcasts; a test holding the link exclusively gets them alone (the iPhone never rings). */
+    fun targets(real: Boolean = false): List<Connection> =
+        conns.filter { TestGuards.receivesBroadcasts(it.isUp, admits(it), onlyKind, it.kind, it.transport.dry, real) }
+
+    /** Clients for this call's events: a real call (not on the test line) reaches every client whatever `only` says. */
+    private fun callTargets(cid: String) = targets(real = !CallRegistry.isTestCall(app, cid))
+
+    /**
+     * Debug (adb): only clients of this kind (e.g. "none" for on-device tests) see test calls and test texts, so tests
+     * never ring the iPhone. On-device test clients (dry transports) are never filtered; real calls and texts always go
+     * to every client; it switches itself off after [TestGuards.ONLY_MS]. Setting and clearing it is in the link log.
+     */
+    var onlyKind: String?
+        get() = onlyValue?.takeIf { TestGuards.onlyActive(onlySetAt, SystemClock.elapsedRealtime()) }
+        set(v) {
+            onlyValue = v; onlySetAt = SystemClock.elapsedRealtime()
+            LinkLog.add(if (v == null) "test filter off: every client gets every call and text" else
+                "test filter on (only $v): test calls and test texts go to $v clients only; real calls and texts reach every client; off by itself in ${TestGuards.ONLY_MS / 60_000} min")
+        }
+    @Volatile private var onlyValue: String? = null
+    @Volatile private var onlySetAt = 0L
+
+    fun broadcast(m: Message) = targets().forEach { it.send(m) }
+
+    fun onTransport(t: Transport) {
+        Connection(t, app.keys, this).start()
+    }
+
+    override fun onEstablished(c: Connection, newlyPaired: Boolean) {
+        if (!admits(c)) { c.close("link reserved by a test"); return }
+        // The same client reconnecting (new L2CAP channel) replaces its old link; other clients stay.
+        // A reconnecting client keeps its place: its last action, and the call audio if it had it. The new link
+        // is listed first, so closing the old one never sees "no client" (audio stop, advertising restart).
+        app.keys.central(c.peerKey)?.let { c.name = it.name; c.kind = it.kind }
+        val olds = conns.filter { it !== c && it.peerKey.contentEquals(c.peerKey) }
+        conns.add(c)
+        olds.forEach { old ->
+            c.lastAction = maxOf(c.lastAction, old.lastAction)
+            audio.handOver(old, c)
+            old.close("replaced")
+        }
+        lastClientSeen = SystemClock.elapsedRealtime()
+        LinkService.running?.peripheral?.setLinked(true)
+        LinkLog.add("link up (${c.name}, ${c.transport.label}) from ${LinkLog.short(c.transport.address)}")
+        refresh()
+        c.send(Message(T.CALL_LIST, JSONObject().put("calls", JSONArray(CallRegistry.list().map { callJson(it, c) }))))
+        // The control panel state (§5.4) goes out with the handshake, so a reconnected client shows the
+        // switches as they are — and hears about a switch it flipped while away being already applied.
+        c.send(Message(T.FEATURES_STATE, features.json()))
+        // Texts that arrived while this client was away were held, not dropped: hand them over now,
+        // ahead of the sync the client is about to ask for (its batch copy then just dedupes by id).
+        // They arrive as sms.new, so on the iPhone they also post the local notification
+        // (AppModel.merge with notify → Notifications.showSms) — a text that came in while the
+        // iPhone was locked must surface as a notification, not wait silently for an unlock.
+        for (s in pendingSms.drain()) c.send(Message(T.SMS_NEW, JSONObject().put("item", s.json())))
+        // A client paired just now has no kind yet (iPhone or Android phone): it says so in its first sync.
+        if (newlyPaired) kindPending.add(c) else holdLeFor(c)
+        ext(c)
+        LinkService.running?.peripheral?.tune(c.transport.address, high = audio.target === c || audio.owner === c)
+        audioCtl.execute { audio.reconcile() }
+        bg { pushStatus() }
+        bg { pushUnread() }
+    }
+
+    /** Connections paired in this session whose kind is not known until their first sync. */
+    private val kindPending = java.util.concurrent.ConcurrentHashMap.newKeySet<Connection>()
+
+    /**
+     * Remember where the iPhone is (LE pulses while it is away), and hold LE during the session (BlePeripheral.holdLe).
+     * Only for an iPhone: an Android client keeps its own connection and is not reachable by a pulse, and its address
+     * must never replace the iPhone's.
+     */
+    private fun holdLeFor(c: Connection) {
+        if (TestGuards.holdsLe(c.transport.label, c.kind, android.bluetooth.BluetoothAdapter.checkBluetoothAddress(c.transport.address))) {
+            app.prefs.edit().putString("central_bt_address", c.transport.address).apply()
+            LinkService.running?.peripheral?.holdLe(c.transport.address)
+        }
+    }
+
+    override fun onClosed(c: Connection) {
+        kindPending.remove(c)
+        extLinks.remove(c)?.let(extensions::linkDown)
+        lastClientSeen = SystemClock.elapsedRealtime()
+        if (conns.remove(c)) {
+            if (conns.none { it.isUp }) LinkService.running?.peripheral?.setLinked(false)
+            // A reconnect replaces a link from the same address: its tuning belongs to the new link now.
+            if (conns.none { it.transport.address == c.transport.address }) {
+                LinkService.running?.peripheral?.untune(c.transport.address)
+                LinkService.running?.peripheral?.releaseLe(c.transport.address)   // a held link blocks the app's next connect
+                // Android keeps the released LE link ~4 s; an app reopened in that window attaches its connect to it and
+                // iOS never completes it once the link goes. Pulses soon after the linger complete such a stuck connect
+                // (then the regular 30 s pulse; none at all once a session is back).
+                pulseBurst()
+                // An LE session ended and no new one came within 3 s (the app died, or will not restart on this
+                // connection): close the connection iOS keeps open, so a fresh link can come up for the next connect.
+                if (c.transport.label == "l2cap") {
+                    val addr = c.transport.address
+                    work.schedule({
+                        if (conns.none { it.transport.address == addr }) LinkService.running?.peripheral?.closeLeConnection(addr)
+                    }, 3, TimeUnit.SECONDS)
+                }
+            }
+            if (!app.keys.isPaired) { LinkService.running?.peripheral?.dropKeepers(); app.prefs.edit().remove("central_bt_address").apply() }
+            audioCtl.execute { audio.reconcile() }
+        }
+        refresh()
+    }
+
+    override fun onAudio(c: Connection, payload: ByteArray) { if (c === audio.target) audio.onUplink(payload) }
+
+    override fun onMessage(c: Connection, m: Message) {
+        // A test client (dry transport) may only touch calls on Pol's own test line, never a real call.
+        // Taking the audio (answer, take) or a self-test needs every live call to be on the test line.
+        if (c.transport.dry && m.t in TestGuards.callControls) {
+            val active = CallRegistry.active().map { CallRegistry.isTestCall(app, CallRegistry.cidOf(it)) }
+            if (!TestGuards.callControlAllowed(true, m.t, active, CallRegistry.isTestCall(app, m.b.optString("cid")))) {
+                Log.w(TAG, "test client: ${m.t} for a call not on the test line ignored"); return
+            }
+        }
+        when (m.t) {
+            T.PING -> c.send(Message(T.PONG, JSONObject().put("ts", m.b.optLong("ts")), re = m.id))
+            T.PONG -> Unit
+            T.SYNC -> {
+                m.b.optJSONArray("codecs")?.let { a -> c.codecs = (0 until a.length()).map { a.getString(it) } }
+                m.b.optJSONObject("client")?.let { cl ->
+                    c.kind = cl.optString("kind", c.kind); c.name = cl.optString("name", c.name).take(60)
+                    c.peerKey?.let { app.keys.updateCentral(it, c.name, c.kind) }
+                    refresh()
+                }
+                if (kindPending.remove(c) && c.isUp) holdLeFor(c)
+                extensions.peerCaps(ext(c), m.b.optJSONArray(Ext.CAPS))   // absent (older clients): no extensions
+                bg { sync(c, m.b.optLong("sms"), m.b.optLong("calls"), m.b.optString("contacts")) }
+            }
+            T.SMS_SEND -> bg { sendSms(c, m) }
+            // A conversation was read on a client: mark it read here and tell the other devices.
+            T.SMS_READ -> bg {
+                val thread = m.b.optLong("thread", -1); val upTo = m.b.optLong("upTo", -1)
+                if (thread >= 0 && upTo > 0) {
+                    // Keep failed marks queued; a short coalesced retry grants WRITE_SMS once for a
+                    // burst, rather than leaving the Android conversation unread until the next minute.
+                    val n = if (dry(c)) 0 else readSync.mark(thread, upTo)
+                    Log.i(TAG, "sms.read thread=$thread upTo=$upTo -> $n row(s)")
+                    targets().filter { it !== c }.forEach { it.send(Message(T.SMS_READ, JSONObject().put("thread", thread).put("upTo", upTo))) }
+                }
+            }
+            T.SMS_DELETE -> bg { deleteSms(c, m) }
+            T.CALLS_DELETE -> bg { deleteCalls(c, m) }
+            T.LISTS_SET -> bg { setLists(c, m) }
+            // A control-panel switch flipped on a client (§5.4): adopt what wins, then every client —
+            // the sender included — hears the settled state; a set that lost is answered with ours, so
+            // a client that flipped a switch while away re-sends or settles instead of diverging.
+            T.FEATURES_SET -> bg {
+                val merged = features.adopt(FeatureSettings.of(m.b), FeatureSettings.changedId(m.b))
+                if (merged != features) {
+                    features = merged
+                    Log.i(TAG, "panel: adopted rev ${features.rev} from ${c.name}")
+                    applyFeatures()
+                } else c.send(Message(T.FEATURES_STATE, features.json()))
+            }
+            T.CONTACT_ADD -> bg { addContact(c, m) }
+            T.CONTACT_UPDATE -> bg { updateContact(c, m) }
+            // Favourites: star / unstar on the Android phone; the contacts version changes, so every client re-syncs them.
+            T.CONTACT_STAR -> bg {
+                val id = m.b.optLong("id", -1); val on = m.b.optBoolean("on")
+                val n = if (id < 0) -1 else app.contacts.setStarred(id, on, dry(c))
+                Log.i(TAG, "contact.star $id=$on -> $n")
+                c.send(Message(T.CONTACT_RESULT, JSONObject().put("ok", n >= 0).put("id", id).apply { if (n < 0) put("err", "Android refused the change") }, re = m.id))
+            }
+            T.CALL_ANSWER -> { audio.claim(c, m.b.optString("cid")); CallRegistry.answer(m.b.optString("cid")) }
+            // "Move the call here": call audio switches to this client.
+            T.CALL_TAKE -> audio.claim(c, m.b.optString("cid"))
+            // An end / reject is always answered with the current call list: if it worked, the call is
+            // gone from the list and the client stops asking; if it silently failed (unknown id), the
+            // client sees the call still live and its hang-up guard asks again. Without the answer, a
+            // failed end was invisible to both sides and the call stayed live.
+            T.CALL_REJECT -> { if (!CallRegistry.reject(m.b.optString("cid"))) Log.w(TAG, "reject from ${c.name}: no such call ${m.b.optString("cid")}"); bg { broadcastCalls() } }
+            T.CALL_END -> { if (!CallRegistry.end(m.b.optString("cid"))) Log.w(TAG, "end from ${c.name}: no such call ${m.b.optString("cid")}"); bg { broadcastCalls() } }
+            T.CALL_HOLD -> CallRegistry.hold(m.b.optString("cid"), m.b.optBoolean("on"))
+            T.CALL_MUTE -> if (c === audio.target) audio.uplinkMuted = m.b.optBoolean("on")
+            T.CALL_DTMF -> m.b.optString("d").firstOrNull()?.let { CallRegistry.dtmf(m.b.optString("cid"), it) }
+            T.CALL_DIAL -> bg {
+                if (!dry(c)) audio.claim(c)
+                val sub = if (m.b.has("sub")) m.b.getInt("sub") else null
+                val err = CallRegistry.dial(app, m.b.optString("num"), sub, dry(c))
+                c.send(Message(T.CALL_DIALED, JSONObject().put("ok", err == null).apply { err?.let { put("err", it) } }, re = m.id))
+            }
+            // Link tab switches on the iPhone: mobile data, Wi-Fi hotspot, Bluetooth tethering (via the helper)
+            // and "Share VPN" (Pol's own proxy). The state also says whether a VPN is up on the Android phone.
+            T.NET_GET, T.NET_SET -> slowBg {
+                // A test client only reads: it never flips the Android phone's radios, airplane mode or sharing.
+                val what = TestGuards.netSwitch(m.t, c.transport.dry, m.b.optString("what"))
+                val on = m.b.optBoolean("on")
+                // Control panel (§5.4): internet sharing off refuses the sharing switches — hotspot,
+                // Bluetooth tethering and Share VPN. The phone's own radios (data, airplane, SIM, mode)
+                // are not sharing and stay switchable.
+                if (m.t == T.NET_SET && !features.isOn(Feature.INTERNET) && what in setOf("share", "hotspot", "bt")) {
+                    val body = JSONObject().put("err", "Internet sharing is off in the control panel")
+                        .put("share", share.sharing).put("proxy", share.json())
+                    c.send(Message(T.NET_STATE, body, re = m.id))
+                    return@slowBg
+                }
+                if (what == "share") {
+                    app.prefs.edit().putBoolean("share_vpn", on).apply()
+                    share.sharing = on
+                    // A share set may also carry the split-tunnel bypass list: it replaces the stored one.
+                    if (m.b.has("bypass")) {
+                        val raw = m.b.optJSONArray("bypass")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+                        val clean = ProxyRequests.sanitizeBypass(raw)
+                        share.bypass = clean
+                        app.prefs.edit().putString("share_bypass", JSONArray(clean).toString()).apply()
+                    }
+                    shareFailSafe(on)
+                }
+                val err = helper.ensureRunning()
+                // "dataSub" picks the SIM that carries mobile data; only a currently active SIM is accepted.
+                val sub = if (what == "dataSub") m.b.optInt("sub", -1).takeIf { s -> app.sims.sims().any { it.optInt("sub") == s } } else null
+                val state = when {
+                    err != null -> null
+                    what == "dataSub" && sub == null -> JSONObject().put("err", "unknown SIM")
+                    what == "rat" && (m.b.optInt("slot", -1) !in 0..1 || m.b.optString("mode") !in setOf("2G", "3G", "4G", "5G")) ->
+                        JSONObject().put("err", "unknown network mode")
+                    what == "airplane" -> airplane(on)
+                    else -> helper.net(what?.takeIf { it != "share" }, on, sub,
+                        if (what == "rat") JSONObject().put("slot", m.b.optInt("slot")).put("mode", m.b.optString("mode")) else null)
+                }
+                if (what == "airplane") airplaneFailSafe(on)
+                share.refresh()
+                if (what != null) Log.i(TAG, "net.set $what=$on -> $state")
+                val proxy = share.json()
+                shareOffIn()?.let { proxy.put("offIn", it) }
+                val body = (state ?: JSONObject().put("err", err ?: "helper did not answer")).put("share", share.sharing).put("proxy", proxy)
+                c.send(Message(T.NET_STATE, body, re = m.id))
+                // Sharing changes show on the other client's switch at once.
+                if (what == "share" || what == "airplane") targets().filter { it !== c }.forEach { it.send(Message(T.NET_STATE, body)) }
+            }
+            T.USSD_SEND -> {
+                val code = m.b.optString("code"); val sub = if (m.b.has("sub")) m.b.optInt("sub") else null
+                if (dry(c) || !features.isOn(Feature.USSD) || !UssdCode.valid(code) || !ussdBusy.compareAndSet(false, true)) {
+                    // Test clients, a switched-off feature and invalid codes never reach the network.
+                    val err = if (!features.isOn(Feature.USSD)) "Carrier codes are off in the control panel" else if (!UssdCode.valid(code)) "Not a carrier code (like *123#)" else if (dry(c)) "dry run: not sent" else "Another code is still waiting for its answer"
+                    c.send(Message(T.USSD_RESULT, JSONObject().put("ok", false).put("err", err), re = m.id))
+                } else Thread({
+                    val r = try { ussd.send(code, sub) } finally { ussdBusy.set(false) }
+                    Log.i(TAG, "ussd -> ok=${r.optBoolean("ok")}")
+                    c.send(Message(T.USSD_RESULT, r, re = m.id))
+                }, "ussd").start()
+            }
+            T.PHONE_FIND -> bg {
+                val on = m.b.optBoolean("on")
+                val err = if (!features.isOn(Feature.FIND)) "Find my phone is off in the control panel" else if (dry(c)) "dry run" else if (on) finder.start() else { finder.stop(); null }
+                Log.i(TAG, "phone.find $on -> ${err ?: "ok"}")
+                c.send(Message(T.PHONE_FINDING, JSONObject().put("on", finder.active).apply { err?.let { put("err", it) } }, re = m.id))
+            }
+            T.RINGER_SET -> bg {
+                val mode = m.b.optString("mode")
+                val err = if (!features.isOn(Feature.RINGER)) "Ringer control is off in the control panel" else if (dry(c)) "dry run" else ringer.set(mode)
+                Log.i(TAG, "ringer.set $mode -> ${err ?: "ok"}")
+                c.send(Message(T.RINGER_RESULT, JSONObject().put("ok", err == null).put("mode", ringer.mode()).apply { err?.let { put("err", it) } }, re = m.id))
+                pushStatus()
+            }
+            T.SELFTEST -> slowBg { c.send(Message(T.SELFTEST_RESULT, selftest(), re = m.id)) }
+            // {mic} (auto | mute | open) or, from older clients, {micMute}: "the Android phone's microphone during bridged
+            // calls"; {inject} / {capture} ("auto" or a method id), {fallback} and {feedback}: the call-audio
+            // catalogue layer (docs/CALL-AUDIO.md), applied only while its control-panel feature is on.
+            // All answered with a status.
+            T.AUDIO_SET -> bg {
+                if (!dry(c)) {
+                    if (m.b.has("mic") || m.b.has("micMute"))
+                        audio.setMic(MicPath.Setting.of(m.b.optString("mic").takeIf { m.b.has("mic") }, m.b.optBoolean("micMute")))
+                    if (features.isOn(Feature.CALL_AUDIO)) {
+                        if (m.b.has("inject")) audio.setManual(AudioMethods.Dir.INJECT, m.b.optString("inject"))
+                        if (m.b.has("capture")) audio.setManual(AudioMethods.Dir.CAPTURE, m.b.optString("capture"))
+                        if (m.b.has("fallback")) audio.setFallback(m.b.optBoolean("fallback"))
+                        m.b.optJSONObject("feedback")?.let { audio.recordFeedback(it.optBoolean("you"), it.optBoolean("them")) }
+                    }
+                }
+                Log.i(TAG, "audio.set ${m.b} (dry=${dry(c)})")
+                lastStatusSent.remove(c)   // the asking client always gets the status, also when nothing changed
+                pushStatus()
+            }
+            T.UNPAIR -> if (!c.transport.dry) {
+                c.peerKey?.let { app.keys.removeCentral(it) }
+                c.close("unpaired by ${c.name}")
+                refresh()
+            }
+            // Extension types (x.…) and errors answering an extension's request; everything else stays ignored.
+            else -> if (!extensions.route(ext(c), m)) Log.d(TAG, "ignored message ${m.t}")
+        }
+    }
+
+    // ------------------------------------------------------------------ sync
+
+    private fun sync(c: Connection, smsSince: Long, callsSince: Long, contactsVersion: String) {
+        val t0 = SystemClock.elapsedRealtime()
+        val sms = app.sms.since(smsSince)
+        // During a call, small pages: a big record would hold the next audio frames up (one record goes out whole).
+        val weight = if (audio.running) 1500 else PAGE_WEIGHT
+        val smsPages = paginate(sms, weight) { 120 + it.body.length * 3 }
+        smsPages.forEachIndexed { i, p ->
+            c.send(Message(T.SMS_BATCH, JSONObject().put("items", JSONArray(p.map { it.json() })).put("more", i < smsPages.size - 1)))
+        }
+        val calls = app.callLog.since(callsSince)
+        val callPages = paginate(calls, weight) { 110 }
+        callPages.forEachIndexed { i, p ->
+            c.send(Message(T.CALLS_BATCH, JSONObject().put("items", JSONArray(p.map { it.json() })).put("more", i < callPages.size - 1)))
+        }
+        val version = app.contacts.version()
+        if (version != contactsVersion) {
+            val contacts = app.contacts.all()
+            val pages = paginate(contacts, weight) { it.weight() }
+            pages.forEachIndexed { i, p ->
+                c.send(Message(T.CONTACTS_BATCH, JSONObject().put("items", JSONArray(p.map { it.json() }))
+                    .put("more", i < pages.size - 1).put("version", version).put("full", true)))
+            }
+        }
+        // What still exists (rows deleted on the Android phone or by the other client disappear on this client too),
+        // and the block / mute lists.
+        // Paged so even a phone with thousands of gaps stays under the record limit (one page in the usual case).
+        val sr = idRanges(app.sms.allIds()); val cr = idRanges(app.callLog.allIds())
+        val per = 1400 // ≤ ~2 × 1400 × 18 bytes even with 8-digit ids: well under the 65,000-byte record cap
+        val pages = maxOf(1, (maxOf(sr.length(), cr.length()) + per - 1) / per)
+        for (i in 0 until pages) {
+            fun part(a: JSONArray) = JSONArray().apply { for (k in i * per until minOf(a.length(), (i + 1) * per)) put(a.get(k)) }
+            val b = JSONObject().put("sms", part(sr)).put("calls", part(cr))
+            if (pages > 1) b.put("more", i < pages - 1)
+            c.send(Message(T.SYNC_IDS, b))
+        }
+        c.send(Message(T.LISTS, app.lists.json()))
+        c.send(Message(T.FEATURES_STATE, features.json()))
+        app.sms.unreadIds()?.let { c.send(unreadMessage(it)) }
+        Log.i(TAG, "sync: ${sms.size} sms, ${calls.size} calls, contacts ${if (version != contactsVersion) "sent" else "unchanged"} " +
+            "in ${SystemClock.elapsedRealtime() - t0} ms")
+    }
+
+    private var lastCallId = -1L
+
+    private fun pushRecentCalls() {
+        if (targets().isEmpty()) return
+        if (lastCallId < 0) lastCallId = app.callLog.since(0, 1).lastOrNull()?.id ?: 0
+        val news = app.callLog.since(lastCallId, 50)
+        if (news.isEmpty()) return
+        lastCallId = news.maxOf { it.id }
+        broadcast(Message(T.CALLS_BATCH, JSONObject().put("items", JSONArray(news.map { it.json() })).put("more", false)))
+    }
+
+    fun pollSms() = app.sms.poll { s ->
+        if (forwardable(s)) {
+            // The poll path holds too: a text found while no client is connected must not be
+            // broadcast into the void (the old audit found this path bypassing the holding queue).
+            if (targets().isEmpty()) pendingSms.add(s)
+            else broadcast(Message(T.SMS_NEW, JSONObject().put("item", s.json())))
+        }
+    }
+
+    /** A text from a blocked sender is not forwarded live (nor notified); it stays in the Android phone's history. */
+    private fun forwardable(s: app.pol.core.Sms) = s.box != 1 || !app.lists.isBlocked(s.addr)
+
+    private fun sendSms(c: Connection, m: Message) {
+        val req = m.id ?: 0
+        val sub = if (m.b.has("sub")) m.b.getInt("sub") else null
+        val localId = smsRequestIds.incrementAndGet()
+        val request = SmsRequest(c, req)
+        smsRequests[localId] = request
+        val dryRun = dry(c)
+        val err = app.sms.send(m.b.optString("to"), m.b.optString("body"), sub, localId, dryRun)
+        if (err != null || dryRun) {
+            smsRequests.remove(localId, request)
+            c.send(Message(T.SMS_RESULT, JSONObject().put("ok", err == null).put("state", if (err == null) "sent" else "failed")
+                .apply { err?.let { put("err", it) } }, re = req))
+        } else {
+            // Some requests never receive all callbacks, especially delivery receipts.
+            work.schedule({ smsRequests.remove(localId, request) }, 10, TimeUnit.MINUTES)
+        }
+    }
+
+    /** Called on the main thread by SmsStatusReceiver. */
+    fun smsResult(localId: Int, part: Int, count: Int, delivery: Boolean, error: Int?) {
+        val request = smsRequests[localId] ?: return
+        val results = if (delivery) request.parts.onDelivery(part == count - 1, error) else request.parts.onSent(part, count, error)
+        for (result in results) {
+            if (result.state != "sent") smsRequests.remove(localId, request)
+            val body = JSONObject().put("ok", result.error == null).put("state", result.state)
+            result.error?.let { body.put("err", "error $it") }
+            request.connection.send(Message(T.SMS_RESULT, body, re = request.replyTo))
+        }
+        if (results.isNotEmpty()) pollSms()
+    }
+
+    // ------------------------------------------------------------------ airplane mode fail-safe
+
+    @Volatile private var airplaneCheck: java.util.concurrent.ScheduledFuture<*>? = null
+
+    /**
+     * Airplane mode switched on from a client keeps Bluetooth on, but if the link to every client is still
+     * gone 90 s later (Bluetooth went down after all, the iPhone cannot reconnect), airplane mode is switched
+     * off again by itself: otherwise nobody could ever switch it off from the iPhone.
+     */
+    private fun airplaneFailSafe(on: Boolean) {
+        airplaneCheck?.cancel(false)
+        app.prefs.edit().putBoolean("airplane_by_pol", on).apply()
+        if (!on) return
+        LinkLog.add("airplane mode on from a client; fail-safe armed")
+        airplaneCheck = work.scheduleWithFixedDelay({
+            if (!app.prefs.getBoolean("airplane_by_pol", false)) { airplaneCheck?.cancel(false); return@scheduleWithFixedDelay }
+            val live = targets().isNotEmpty()
+            val since = SystemClock.elapsedRealtime() - lastClientSeen
+            if (!live && since > 90_000) {
+                LinkLog.add("no client for ${since / 1000} s in airplane mode: switching it off (fail-safe)")
+                helper.ensureRunning()
+                airplane(false)
+                app.prefs.edit().putBoolean("airplane_by_pol", false).apply()
+                airplaneCheck?.cancel(false)
+            }
+        }, 15, 15, TimeUnit.SECONDS)
+    }
+
+    /**
+     * Airplane mode through the helper. Android switches the hotspot and Bluetooth tethering off with it and
+     * does not bring them back: remember what was on and switch it back on when airplane mode ends.
+     */
+    /** What a client's airplane switch does (also the adb test hook). */
+    fun setAirplane(on: Boolean): JSONObject? { val st = airplane(on); airplaneFailSafe(on); return st }
+
+    private fun airplane(on: Boolean): JSONObject? {
+        if (on) {
+            helper.net()?.let { st ->
+                app.prefs.edit().putBoolean("apm_restore_hotspot", st.optBoolean("hotspot"))
+                    .putBoolean("apm_restore_bt", st.optBoolean("bt"))
+                    // Wi-Fi too: the helper is (re)started over wireless debugging, which needs Wi-Fi.
+                    .putBoolean("apm_restore_wifi", android.provider.Settings.Global.getInt(app.contentResolver, "wifi_on", 0) != 0).apply()
+            }
+            return helper.net("airplane", true)
+        }
+        var st = helper.net("airplane", false)
+        if (app.prefs.getBoolean("apm_restore_wifi", false)) {
+            Thread.sleep(1000)
+            val wifiOn = android.provider.Settings.Global.getInt(app.contentResolver, "wifi_on", 0) != 0
+            if (!wifiOn) { runCatching { Adb.get(app).shell("svc wifi enable") }; LinkLog.add("after airplane mode: Wi-Fi back on") }
+        }
+        val restore = listOf("hotspot" to app.prefs.getBoolean("apm_restore_hotspot", false), "bt" to app.prefs.getBoolean("apm_restore_bt", false))
+        app.prefs.edit().remove("apm_restore_hotspot").remove("apm_restore_bt").remove("apm_restore_wifi").apply()
+        for ((what, was) in restore) if (was) {
+            Thread.sleep(1500)   // let the radios come back first
+            st = helper.net(what, true) ?: st
+            LinkLog.add("after airplane mode: $what back on")
+        }
+        return st
+    }
+
+    // ------------------------------------------------------------------ Share VPN auto-off
+
+    @Volatile private var shareCheck: java.util.concurrent.ScheduledFuture<*>? = null
+
+    /** How long Share VPN may stay on with no client linked before it switches itself off (iTell: ~10 min). */
+    private val shareAwayMs = 10 * 60_000L
+
+    /** Seconds until Share VPN auto-off, while sharing is on and no client is linked; null otherwise. */
+    fun shareOffIn(): Int? {
+        if (!share.sharing || targets().isNotEmpty()) return null
+        val left = shareAwayMs - (SystemClock.elapsedRealtime() - lastClientSeen)
+        return (left / 1000).toInt().coerceAtLeast(0)
+    }
+
+    /**
+     * Share VPN switched on and then every device goes away: after [shareAwayMs] with no client linked the
+     * phone switches sharing off by itself, like the airplane fail-safe above — a forgotten share switch must
+     * not proxy (and bill) forever. Any client linking holds the countdown off, so it only ever runs while
+     * nobody is there to use the sharing.
+     */
+    private fun shareFailSafe(on: Boolean) {
+        shareCheck?.cancel(false)
+        if (!on) return
+        LinkLog.add("share VPN on; auto-off armed (10 min with no client)")
+        shareCheck = work.scheduleWithFixedDelay({
+            if (!share.sharing) { shareCheck?.cancel(false); return@scheduleWithFixedDelay }
+            val offIn = shareOffIn()
+            if (offIn != null && offIn <= 0) {
+                LinkLog.add("no client for 10 min with share VPN on: switching it off (auto-off)")
+                app.prefs.edit().putBoolean("share_vpn", false).apply()
+                share.sharing = false
+                share.refresh()
+                refresh()
+                shareCheck?.cancel(false)
+            }
+        }, 15, 15, TimeUnit.SECONDS)
+    }
+
+    /** What a client's Share VPN switch does (also the adb test hook): state, pref and the auto-off together. */
+    fun setShare(on: Boolean) {
+        app.prefs.edit().putBoolean("share_vpn", on).apply()
+        share.sharing = on
+        share.refresh()
+        shareFailSafe(on)
+        refresh()
+    }
+
+    /** Last time any client link was up (for the airplane fail-safe). */
+    @Volatile private var lastClientSeen = SystemClock.elapsedRealtime()
+
+    // ------------------------------------------------------------------ delete, block, mute
+
+    private fun longs(a: JSONArray?): List<Long> = a?.let { (0 until it.length()).map { i -> it.getLong(i) } } ?: emptyList()
+
+    /** Deletes messages or a whole conversation; every client (the asking one included) gets sms.deleted. */
+    private fun deleteSms(c: Connection, m: Message) {
+        val body = applySmsDelete(longs(m.b.optJSONArray("ids")), if (m.b.has("thread")) m.b.getLong("thread") else null, dry(c))
+        c.send(Message(T.SMS_DELETED, body, re = m.id))
+        if (body.optBoolean("ok")) targets().filter { it !== c }.forEach { it.send(Message(T.SMS_DELETED, body)) }
+    }
+
+    /** The deletion itself (also used by the adb test hook); returns the sms.deleted body. */
+    fun applySmsDelete(ids: List<Long>, thread: Long?, dry: Boolean = dryRun): JSONObject {
+        var gone = if (dry) (if (thread != null) app.sms.idsIn(thread) else ids) else app.sms.delete(ids, thread)
+        if (gone == null) {
+            Log.i(TAG, "sms.delete refused, granting WRITE_SMS: ${runCatching { Adb.allowSmsWrite(app) }.getOrNull()?.trim()}")
+            gone = app.sms.delete(ids, thread)
+        }
+        Log.i(TAG, "sms.delete thread=$thread ids=${ids.size} -> ${gone?.size ?: "refused"}")
+        if (gone == null) return JSONObject().put("ok", false).put("ids", JSONArray()).put("err", "Android refused the deletion")
+        if (thread != null && !dry) app.lists.setMuted(thread, false)
+        return JSONObject().put("ok", true).put("ids", JSONArray(gone)).apply { thread?.let { put("thread", it) } }
+    }
+
+    private fun deleteCalls(c: Connection, m: Message) {
+        val all = m.b.optBoolean("all")
+        val body = applyCallsDelete(if (all) null else longs(m.b.optJSONArray("ids")), dry(c))
+        c.send(Message(T.CALLS_DELETED, body, re = m.id))
+        if (body.optBoolean("ok")) targets().filter { it !== c }.forEach { it.send(Message(T.CALLS_DELETED, body)) }
+    }
+
+    /** Deletes call-log rows (all when [ids] is null); returns the calls.deleted body. */
+    fun applyCallsDelete(ids: List<Long>?, dry: Boolean = dryRun): JSONObject {
+        val n = if (dry) (ids?.size ?: 0) else app.callLog.delete(ids)
+        Log.i(TAG, "calls.delete all=${ids == null} ids=${ids?.size} -> $n")
+        return if (n < 0) JSONObject().put("ok", false).put("ids", JSONArray()).put("err", "Android refused the deletion")
+        else JSONObject().put("ok", true).put("all", ids == null).put("ids", JSONArray(ids ?: emptyList<Long>()))
+    }
+
+    /** lists.set {what:"block", num, on} | {what:"mute", thread, on}; every client gets the new lists. */
+    private fun setLists(c: Connection, m: Message) {
+        val body = applyListsSet(m.b, dry(c))
+        c.send(Message(T.LISTS, body, re = m.id))
+        targets().filter { it !== c }.forEach { it.send(Message(T.LISTS, body)) }
+    }
+
+    fun applyListsSet(b: JSONObject, dry: Boolean = dryRun): JSONObject {
+        val on = b.optBoolean("on")
+        val where = when (b.optString("what")) {
+            "block" -> if (dry) "dry" else app.lists.setBlocked(b.optString("num"), on)
+            "mute" -> { if (!dry) app.lists.setMuted(b.optLong("thread", -1), on); "pol" }
+            else -> "error: unknown list"
+        }
+        Log.i(TAG, "lists.set ${b.optString("what")} on=$on -> $where")
+        return app.lists.json().put("where", where).apply { if (where.startsWith("error")) put("err", where) }
+    }
+
+    private fun addContact(c: Connection, m: Message) {
+        val phones = m.b.optJSONArray("phones")?.let { a -> (0 until a.length()).map { val p = a.getJSONObject(it); PhoneEntry(p.getString("n"), p.optString("type", "mobile"), if (p.has("label")) p.optString("label") else null) } } ?: emptyList()
+        val emails = m.b.optJSONArray("emails")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+        val res = try {
+            val id = app.contacts.add(m.b.optString("name"), phones, emails, dry(c))
+            JSONObject().put("ok", id != -1L).put("id", id)
+        } catch (t: Throwable) {
+            JSONObject().put("ok", false).put("err", t.message ?: t.javaClass.simpleName)
+        }
+        c.send(Message(T.CONTACT_RESULT, res, re = m.id))
+    }
+
+    private fun updateContact(c: Connection, m: Message) {
+        val phones = m.b.optJSONArray("phones")?.let { a -> (0 until a.length()).map { val p = a.getJSONObject(it); PhoneEntry(p.getString("n"), p.optString("type", "mobile"), if (p.has("label")) p.optString("label") else null) } } ?: emptyList()
+        val emails = m.b.optJSONArray("emails")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+        val res = try {
+            val err = app.contacts.update(m.b.optLong("id", -1), m.b.optString("name"), phones, emails, dry(c))
+            JSONObject().put("ok", err == null).put("id", m.b.optLong("id", -1)).apply { err?.let { put("err", it) } }
+        } catch (t: Throwable) {
+            JSONObject().put("ok", false).put("err", t.message ?: t.javaClass.simpleName)
+        }
+        Log.i(TAG, "contact.update ${m.b.optLong("id", -1)} -> $res")
+        c.send(Message(T.CONTACT_RESULT, res, re = m.id))
+    }
+
+    // ------------------------------------------------------------------ status, calls
+
+    /** `tools` says what the Phone section of the iPhone's Link tab may offer (absent from older builds: hidden
+     *  there). Since the control panel (§5.4) it reports the panel state: a switched-off tool reads false. */
+    fun statusJson(): JSONObject = app.sims.status(audio.helperStatus())
+        .put("tools", JSONObject().put("ussd", features.isOn(Feature.USSD)).put("find", features.isOn(Feature.FIND)).put("ringer", features.isOn(Feature.RINGER)))
+        .put("ringer", ringer.mode()).put("dnd", ringer.dndAccess())
+        .put(Ext.CAPS, extensions.capsJson())
+
+    /** Status plus the list of connected clients (each client sees which one is itself). */
+    /** Synchronized: callers on other threads (battery, data SIM) must not send a stale status after a newer one. */
+    @Synchronized fun pushStatus() {
+        val live = targets()
+        if (live.isEmpty()) return
+        val base = statusJson().toString()
+        for (c in live) {
+            val clients = JSONArray(live.map { o -> JSONObject().put("name", o.name).put("kind", o.kind)
+                .put("self", o === c).put("audio", o === audio.target) })
+            val body = JSONObject(base).put("clients", clients)
+            extensions.statusFor(ext(c))?.let { body.put(Ext.STATUS, it) }
+            // Only when something changed: every status wakes the iPhone app and makes it save.
+            val key = body.toString()
+            if (lastStatusSent[c] == key) continue
+            lastStatusSent[c] = key
+            c.send(Message(T.STATUS, body))
+        }
+        lastStatusSent.keys.retainAll(live.toSet())
+    }
+
+    private val lastStatusSent = ConcurrentHashMap<Connection, String>()
+
+    /**
+     * A suspended iPhone sends nothing for long stretches, so silence is normal: never drop the link for it.
+     * The BLE supervision timeout and L2CAP EOF tell us when the iPhone is really gone. We ping once a minute; after
+     * 15 min of silence we wake it once and end the session only if it still does not answer (LinkPolicy.idle).
+     */
+    /** Pulses soon after a session ended or the service started, while the iPhone is most likely to be reconnecting. */
+    private fun pulseBurst() {
+        for (d in LinkPolicy.PULSE_SOON_EVERY_S..LinkPolicy.PULSE_SOON_FOR_S step LinkPolicy.PULSE_SOON_EVERY_S)
+            work.schedule({ runCatching { lePulse() } }, d, TimeUnit.SECONDS)
+    }
+
+    /** Paired but no session with the iPhone: a short LE link pulse (BlePeripheral.pulseLe); unpaired: none at all. */
+    private fun lePulse() {
+        val p = LinkService.running?.peripheral ?: return
+        if (!app.keys.isPaired) { p.dropKeepers(); return }
+        val addr = app.prefs.getString("central_bt_address", null) ?: return
+        if (!LinkPolicy.pulseLeLink(paired = true, sessionUp = conns.any { it.isUp && it.transport.address == addr }, linkOpen = false)) return
+        p.pulseLe(addr)
+    }
+
+    /** A session whose stream is stuck mid-record (a GATT chunk lost when iOS moved the link) is ended at once. */
+    private fun stallCheck() {
+        for (c in conns) if (c.stalledMs() > 10_000) c.close("stream stalled mid-record")
+    }
+
+    private fun watchdog() {
+        audioCtl.execute { keepHelperWarm() }
+        if (targets().isNotEmpty()) lastClientSeen = SystemClock.elapsedRealtime()
+        for (c in conns) {
+            val now = SystemClock.elapsedRealtime()
+            if (c.wokeAt in 1 until c.lastRx) { LinkLog.add("${c.name} answered the wake in %.1f s".format((c.lastRx - c.wokeAt) / 1000.0)); c.wokeAt = 0 }
+            when (LinkPolicy.idle(now - c.lastRx, c.wokeAt.takeIf { it > c.lastRx }?.let { now - it })) {
+                LinkPolicy.Idle.CLOSE -> { c.close("no answer to a wake after 15 min of silence"); continue }
+                LinkPolicy.Idle.WAKE -> { c.wokeAt = now; LinkLog.add("${c.name} silent for 15 min: wake ${if (c.transport.label != "memory") wake(c) else "skipped (test link)"}") }
+                LinkPolicy.Idle.KEEP -> Unit
+            }
+            c.send(Message(T.PING, JSONObject().put("ts", System.currentTimeMillis())))
+        }
+        wakeWithoutSession()
+    }
+
+    /**
+     * No session with a paired client: wake whatever is connected to our GATT server every [LinkPolicy.WAKE_UNLINKED_MS]
+     * (BlePeripheral.wakeUnlinked), so a suspended iPhone app finds out and sets a session up again. Logged when the
+     * outcome changes.
+     */
+    @Volatile private var lastUnlinkedWake = 0L
+    @Volatile private var lastUnlinkedWakeNote = ""
+    private fun wakeWithoutSession() {
+        val now = SystemClock.elapsedRealtime()
+        if (!app.keys.isPaired || conns.any { it.isUp && !it.transport.dry }) { lastUnlinkedWakeNote = ""; return }
+        if (!LinkPolicy.wakeUnlinked(now - lastUnlinkedWake)) return
+        lastUnlinkedWake = now
+        val note = LinkService.running?.peripheral?.wakeUnlinked() ?: return
+        val shape = note.replace(Regex("…[0-9A-F:]+"), "…")
+        if (shape != lastUnlinkedWakeNote) { lastUnlinkedWakeNote = shape; LinkLog.add("no session: $note") }
+    }
+
+    /** The helper is started ahead of time so answering a call never waits for an ADB launch. */
+    private fun keepHelperWarm() {
+        if ((helper.connected || helper.tryConnect()) && !helper.isStale) return
+        if (app.prefs.getBoolean("adb_paired", false) || CallRegistry.wantsAudio()) helper.kick()
+    }
+
+    /** GATT notification on the wake characteristic: reliably wakes a suspended iPhone app. */
+    fun wake(c: Connection): String = LinkService.running?.peripheral?.wake(c.transport.address) ?: "no peripheral"
+
+    /**
+     * Call info as one client sees it. `elsewhere` = the call's audio is on another client (it was answered
+     * or dialed there): this client stops ringing / shows "on <name>" with a button to move it here.
+     */
+    fun callJson(info: CallInfo, c: Connection): JSONObject {
+        val o = info.json()
+        val t = audio.ownerOf(info)
+        if (AudioOwner.elsewhere(info.state, t, c, helper.audioBlocked() || audio.fallbackOn()))
+            o.put("elsewhere", true).put("where", AudioOwner.where(t?.takeIf { it !== c }?.name, app.keys.deviceName()))
+        return o
+    }
+
+    private fun onCall(info: CallInfo) {
+        // Ownership first, so `elsewhere` is right in this very event (answer on another client → this one stops ringing).
+        // Never let audio control hold up a ring: wait for the audio lock briefly, then announce the call anyway.
+        if (!audio.updateOwner(300)) Log.w(TAG, "call ${info.cid}: audio lock busy, announcing without updating the owner")
+        // Telecom reports the end several times (disconnecting, disconnected, removed): send it once.
+        if (info.state == "ended") { if (endedSent.put(info.cid, SystemClock.elapsedRealtime()) != null) return }
+        endedSent.entries.removeIf { SystemClock.elapsedRealtime() - it.value > 60_000 }
+        val to = callTargets(info.cid)
+        Log.i(TAG, "call ${info.cid} ${info.state} → ${to.size} client(s)")
+        for (c in to) {
+            // Wake first, then the record (protocol §1): a suspended iPhone app must be running before the
+            // record is written, or the ring waits in a channel nothing drains until the app next wakes.
+            wake(c)
+            c.sendUrgent(Message(T.CALL_STATE, callJson(info, c)))
+        }
+        // Fast link from the first ring / dial, not from audio start: the switch to a 15 ms interval takes ~1.7 s, and
+        // starting the call on the idle interval (45 ms, latency 5) made its first seconds bursty (gaps up to 77 ms
+        // concealed on the iPhone, measured 2026-11-22). A call that ends without audio goes back to balanced here.
+        val anyCall = CallRegistry.active().isNotEmpty()
+        if (info.state in setOf("ringing", "connecting", "dialing") || (info.state == "ended" && !anyCall && audio.target == null))
+            for (c in to) if (c.transport.label != "memory") LinkService.running?.peripheral?.tune(c.transport.address, high = info.state != "ended")
+        audioCtl.execute { audio.reconcile() }
+        refresh()
+    }
+
+    /** Re-sends every call's state (after call audio moved between clients). */
+    private fun broadcastCalls() {
+        for (info in CallRegistry.list()) for (c in callTargets(info.cid)) c.sendUrgent(Message(T.CALL_STATE, callJson(info, c)))
+    }
+
+    fun selftest(): JSONObject {
+        val err = helper.ensureRunning()
+        val result = when {
+            err != null -> JSONObject().put("methods", JSONArray().put(JSONObject().put("name", "helper").put("ok", false).put("note", err)))
+            !CallRegistry.hasActiveCall() -> {
+                val probe = helper.request("probe")
+                JSONObject().put("methods", JSONArray().put(JSONObject().put("name", "live-call").put("ok", false)
+                    .put("note", "needs an active call; probe=${probe?.optBoolean("interceptable")}")))
+                    .apply { probe?.let { put("probe", it) } }
+            }
+            else -> {
+                // How the call's own audio ran until now (methods, the phone's mic mute): the test itself pauses it.
+                val path = audio.pathRow()
+                audio.pause()
+                try {
+                    val r = helper.request("selftest", 50) ?: JSONObject().put("methods", JSONArray())
+                    val chosen = r.optString("chosen").takeIf { it.isNotEmpty() }
+                    // The redirect modes' answers (MicPath), remembered for this phone model like the in-call check's.
+                    if (!audio.onlyTestLine()) MicPath.memoryOf(r.optJSONObject("redirect")).forEach { (mode, v) -> audio.rememberRedirect(mode, v, "self-test") }
+                    // The method rows too (docs/CALL-AUDIO.md): per-method verdicts, the winning inject, and the
+                    // first capture that heard the call — never on the test line, whose results say nothing.
+                    // Only while the catalogue layer's panel feature is on; off, nothing is remembered.
+                    if (!audio.onlyTestLine() && features.isOn(Feature.CALL_AUDIO)) {
+                        val injOk = HashMap<String, Boolean>(); val capOk = HashMap<String, Boolean>()
+                        var chosenCapture: String? = null
+                        r.optJSONArray("methods")?.let { a -> for (i in 0 until a.length()) { val row = a.getJSONObject(i); val n = row.optString("name")
+                            when {
+                                n.startsWith("inject:") && !n.contains(",") -> injOk[n.removePrefix("inject:")] = row.optBoolean("ok")
+                                n.startsWith("capture:") -> { capOk[n.removePrefix("capture:")] = row.optBoolean("ok"); if (chosenCapture == null && row.optBoolean("ok")) chosenCapture = n.removePrefix("capture:") }
+                            } } }
+                        audio.learnSelftest(injOk, capOk, chosen, chosenCapture)
+                    }
+                    chosen?.let { app.prefs.edit().putString("inject", it).apply() }
+                    val rows = JSONArray().put(path)
+                    r.optJSONArray("methods")?.let { a -> for (i in 0 until a.length()) rows.put(a.get(i)) }
+                    // The tone reached the uplink without any local mute: does it with the phone's mic muted too? (Not where
+                    // every mic mute this phone has also mutes the injected voice: VOICE_UPLINK may still show it there.)
+                    if (chosen != null && LocalMutes.canMute(CallAudio.silence, chosen)) muteRow(chosen, r.optBoolean("micByTelecom"))?.let { rows.put(it) }
+                    r.put("methods", rows)
+                    // A capture method heard the call: this firmware gives call audio after all.
+                    val heard = (0 until rows.length()).any { i -> rows.optJSONObject(i)?.let { it.optString("name").startsWith("capture:") && it.optBoolean("ok") } == true }
+                    if (heard && helper.audioBlocked()) { helper.forgetAudioBlocked(); LinkLog.add("self-test: call audio heard: calls are bridged on this phone again") }
+                    r
+                } finally {
+                    audio.resume()
+                }
+            }
+        }
+        lastSelftest = result
+        refresh()
+        return result
+    }
+
+    /**
+     * The self-test's second pass: the chosen inject method again with the phone's microphone muted (the vendor key in
+     * the helper, or Android's mic mute here). Its answer is remembered for this phone model, as the in-call check's is.
+     */
+    private fun muteRow(method: String, byTelecom: Boolean): JSONObject? {
+        if (byTelecom) { CallRegistry.mute(true); Thread.sleep(300) }
+        val r = try {
+            helper.request("selftest", 20, JSONObject().put("methods", JSONArray().put(method)).put("micMute", true).put("redirect", false))
+        } finally {
+            if (byTelecom) CallRegistry.mute(false)
+        }
+        val row = r?.optJSONArray("methods")?.optJSONObject(0) ?: return null
+        val ok = row.optBoolean("ok")
+        audio.remember(if (ok) LocalMutes.Memory.OK else LocalMutes.Memory.BREAKS_UPLINK)
+        LinkLog.add("self-test: $method with the phone's mic muted (${if (byTelecom) "Android" else "vendor key"}) " +
+            (if (ok) "still reaches the uplink" else "does NOT reach the uplink: mic mute kept off on this phone"))
+        return JSONObject().put("name", "inject:$method, phone mic muted").put("ok", ok).put("note",
+            (if (ok) "the iPhone's voice still reaches the call with this phone's mic muted" else
+                "muting this phone's mic silences the iPhone's voice: Pol keeps the mic on") + "; " + row.optString("note"))
+    }
+
+    // ------------------------------------------------------------------ call audio
+
+    inner class AudioSession {
+        @Volatile private var codec: VoiceCodec? = null
+        /** Client the call audio currently flows to. */
+        @Volatile var target: Connection? = null; private set
+        /** Client that should have the call audio (answered / dialed / took it), null when there is no call. */
+        @Volatile var owner: Connection? = null; private set
+        @Volatile var uplinkMuted = false
+        @Volatile var running = false; private set
+        @Volatile private var paused = false
+        private var seq = 0
+        private var lastUpSeq = -1
+        private var backwards = 0
+        @Volatile var upLost = 0; private set
+        /**
+         * Until the helper's start INFO says this call's audio path is open (HelperBridge clears the last one with every
+         * start), uplink frames are not forwarded (the far end cannot hear them yet; queued they only added up to 1 s of
+         * delay to the first words, which then had to be caught up).
+         */
+        @Volatile var upEarly = 0; private set
+        /** When this call's start INFO came (elapsed ms; 0: not yet), the method choice the start used, restarts so far. */
+        @Volatile private var infoAt = 0L
+        private var startChoice = "auto"
+        /** The capture choice and the skip lists of this call's start (docs/CALL-AUDIO.md), reused by a restart. */
+        private var startCaptureChoice = "auto"
+        private var startCaptureSkip: List<String> = emptyList()
+        private var startInjectSkip: List<String> = emptyList()
+        private var restarts = 0
+        /** What the helper was last told: the bridged call is active (the uplink flows only then). */
+        @Volatile private var sentActive = false
+        private var savedVolume = -1
+        @Volatile private var volumeRaisedSaid = false
+        /** When the client with the call's audio lost its link (elapsed ms; 0: it has one), see AudioOwner.holdForReconnect. */
+        @Volatile private var targetLostAt = 0L
+        private var lastNoHelperLog = 0L
+        /** The helper's plan for this call says: mute the phone's mic through Telecom (only when the user asked, see LocalMutes). */
+        @Volatile private var telecomWanted = false
+        /** Telecom's mute was switched on by us (only then do we switch it off again). */
+        @Volatile private var telecomMutedByUs = false
+        /** The helper's last uplink report this call (to log only what changed). */
+        @Volatile private var lastUplinkSeen: JSONObject? = null
+        private val am = app.getSystemService(android.media.AudioManager::class.java)
+
+        // Latency instrumentation (see README "Latency").
+        @Volatile var downFrames = 0L; private set
+        @Volatile var encodeNanos = 0L; private set
+        @Volatile var upFrames = 0L; private set
+        @Volatile var decodeNanos = 0L; private set
+        /** Echo instrumentation: when the far side echoes frame N back as uplink frame N (loopback test). */
+        private val sentAt = LongArray(1024)
+        @Volatile var echoNanos = 0L; private set
+        @Volatile var echoCount = 0; private set
+        /** Frame spacing as the helper delivers the downlink and as the uplink arrives from the client. */
+        val downSpacing = Spacing()
+        val upSpacing = Spacing()
+        fun resetStats() {
+            downFrames = 0; encodeNanos = 0; upFrames = 0; decodeNanos = 0; echoNanos = 0; echoCount = 0; upLost = 0; upEarly = 0
+            downSpacing.reset(); upSpacing.reset(); target?.audioDelay?.reset()
+        }
+
+        /** [timingSummary] of the last call (debug hooks). */
+        @Volatile var lastTiming = ""; private set
+
+        /** The Android phone's half of the call statistics (sent to the client as `audio.stats`, kept in the link log). */
+        fun timingSummary(c: Connection? = target): String {
+            val d = c?.audioDelay
+            val link = c?.let { cc -> LinkService.running?.peripheral?.let { p ->
+                listOfNotNull(p.linkParams[cc.transport.address], p.linkPhy[cc.transport.address]?.let { "PHY $it" }).joinToString(", ").ifEmpty { null } } }
+            return "down %d frames, encode %.2f ms, from helper jitter %.1f ms worst %.0f ms (%d long gaps); ".format(
+                downFrames, if (downFrames > 0) encodeNanos / downFrames / 1e6 else 0.0, downSpacing.jitterMs, downSpacing.worstMs, downSpacing.longGaps) +
+                (d?.let { "link queue %.1f ms avg %.0f ms max, %d late, %d overflow; ".format(it.avgMs, it.maxMs, it.late, it.overflow) } ?: "") +
+                "up %d frames (%d before the call's audio path opened), arrival jitter %.1f ms worst %.0f ms (%d long gaps), concealed %d".format(
+                    upFrames, upEarly, upSpacing.jitterMs, upSpacing.worstMs, upSpacing.longGaps, upLost) +
+                (link?.let { "; $it" } ?: "")
+        }
+
+        /** After the helper's own figures for the call came in (they follow its stop), tell the client and log both. */
+        private fun reportStats(c: Connection?, summary: String, before: JSONObject?) {
+            val testLine = onlyTestLine()
+            Thread({
+                repeat(20) { if (helper.lastStats !== before) return@repeat; Thread.sleep(50) }
+                val h = helper.lastStats?.takeIf { it !== before }
+                val text = summary + (h?.let { "; helper " + helperSummary(it) } ?: "")
+                LinkLog.add("call audio: $text")
+                if (!testLine) h?.let { CallAudioReport.silentIphone(it) }?.let { LinkLog.add(it) }
+                if (c != null && c.isUp && c.transport.label != "memory")
+                    c.sendUrgent(Message(T.AUDIO_STATS, JSONObject().put("summary", text).apply { h?.let { put("helper", it) } }))
+            }, "audio-stats").apply { isDaemon = true }.start()
+        }
+
+        private fun helperSummary(h: JSONObject) = ("paths open after %d ms, capture backlog %d/%d ms, trimmed %d ms, inject queue %d/%d ms (%d underruns, %d in the first second), " +
+            "uplink dropped %d of %d frames (%d held back before the call was active), ahead %d/%d ms (target %d), quiet cut %d ms added %d ms, late cut %d ms, speech sped up %d ms slowed %d ms" +
+            "; clocks capture %.1f inject %.1f Hz; uplink speech %d frames, check %s, phone mic %s").format(
+            h.optLong("openWaitMs", -1), h.optInt("captureBacklogMs"), h.optInt("captureBacklogMaxMs"), h.optInt("captureDroppedMs"),
+            h.optInt("injectQueuedMs"), h.optInt("injectQueuedMaxMs"), h.optInt("injectUnderruns", -1), h.optInt("injectUnderrunsFirstSecond", -1),
+            h.optInt("uplinkDroppedFrames"), h.optInt("uplinkFrames"), h.optInt("uplinkBeforeActiveFrames"), h.optInt("uplinkAheadMs"), h.optInt("uplinkAheadMaxMs"), h.optInt("uplinkTargetMs"),
+            h.optInt("uplinkQuietCutMs"), h.optInt("uplinkQuietAddedMs"), h.optInt("uplinkLateCutMs"), h.optInt("uplinkSpedUpMs"), h.optInt("uplinkSlowedMs"),
+            h.optDouble("captureClockHz", -1.0), h.optDouble("injectClockHz", -1.0), h.optInt("uplinkSpeechFrames", -1),
+            h.optJSONObject("uplink")?.optString("state") ?: "–",
+            (h.optJSONObject("mic")?.takeIf { it.has("mode") }?.let { m -> "${m.optString("mode")} ${m.optString("state")}" + (m.optString("verdict").takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: "") +
+                (if (m.optString("state") != "on" && m.optString("state") != "waiting") (if (h.optJSONObject("uplink")?.optBoolean("micMuted") == true) ", then muted by the vendor key" else ", then open") else "") }
+                ?: h.optJSONObject("uplink")?.let { if (it.optBoolean("micMuted")) "muted" + (if (it.optBoolean("kept")) " (kept: vendor key trusted)" else "") else if (it.optBoolean("unmuted")) "unmuted by the check" else "not muted" } ?: "–")) +
+            CallAudioReport.injectSummary(h)
+
+        // ---------------------------------------------------------- the phone's own microphone (issue #2)
+
+        /**
+         * The user's "this phone's microphone during bridged calls" (MicPath): auto (default: a redirect mode takes it out
+         * of the call where the phone allows it, else it stays open), mute (LocalMutes), open. A phone set up before the
+         * setting existed keeps its "mute" choice.
+         */
+        val mic: MicPath.Setting get() = MicPath.Setting.of(app.prefs.getString(PREF_MIC, null), app.prefs.getBoolean(PREF_MIC_MUTE, false))
+        /** The mute is chosen (LocalMutes); kept for the old status field `micMute`. */
+        val micSetting: Boolean get() = mic == MicPath.Setting.MUTE
+        private val memoryKey get() = "uplink_mute:" + android.os.Build.MODEL
+        private val redirectKey get() = "mic_redirect:" + android.os.Build.MODEL
+        /** What this phone model showed of each redirect mode (in-call guard or self-test). */
+        fun redirectMemory(): Map<MicPath.Redirect, MicPath.Verdict> =
+            MicPath.memoryOf(app.prefs.getString(redirectKey, null)?.let { runCatching { JSONObject(it) }.getOrNull() })
+
+        fun rememberRedirect(mode: MicPath.Redirect, v: MicPath.Verdict, by: String) {
+            val m = redirectMemory().toMutableMap()
+            if (m[mode] == v) return
+            // A later "unverified" never hides what a check did see.
+            if (v == MicPath.Verdict.UNVERIFIED && m[mode] != null) return
+            m[mode] = v
+            app.prefs.edit().putString(redirectKey, MicPath.memoryJson(m).toString()).apply()
+            LinkLog.add("call audio: remembered for this phone ($by): ${mode.wire} ${v.wire}" +
+                (if (v.usable) "" else ", calls keep the phone's mic in the call unless another mode works"))
+        }
+        /** What a check found for this phone model (in-call check or self-test). */
+        fun memory(): LocalMutes.Memory? = LocalMutes.Memory.of(app.prefs.getString(memoryKey, null))
+
+        fun remember(m: LocalMutes.Memory) {
+            if (memory() == m) return
+            app.prefs.edit().putString(memoryKey, m.wire).apply()
+            LinkLog.add("call audio: remembered for this phone: " + when (m) {
+                LocalMutes.Memory.OK -> "the mic mute keeps the uplink"
+                LocalMutes.Memory.BREAKS_UPLINK -> "the mic mute silences the uplink, calls start without it"
+                LocalMutes.Memory.UNVERIFIED -> "its VOICE_UPLINK cannot show the injected voice: the mic mute is no longer checked (kept only where the vendor's key is known to keep the uplink)"
+            })
+        }
+
+        // ---------------------------------------------------------- call-audio methods (docs/CALL-AUDIO.md)
+
+        private val methodsKey get() = "audio_methods:" + android.os.Build.MODEL
+
+        /**
+         * What this phone model remembers of its call-audio methods ([MethodChoice]). The old `inject`
+         * preference (the self-test's choice, kept device-wide before this record existed) is adopted as the
+         * chosen inject the first time the record is read without one.
+         */
+        fun methodState(): MethodChoice.State {
+            val s = MethodChoice.parse(app.prefs.getString(methodsKey, null)?.let { runCatching { JSONObject(it) }.getOrNull() })
+            val legacy = app.prefs.getString("inject", null)?.takeIf { it != "auto" }
+            return if (s.chosenInject == null && legacy != null) s.copy(chosenInject = legacy) else s
+        }
+
+        private fun saveMethodState(s: MethodChoice.State) =
+            app.prefs.edit().putString(methodsKey, MethodChoice.toJson(s).toString()).apply()
+
+        /** The self-test's method results, remembered for this phone model. */
+        fun learnSelftest(injectOk: Map<String, Boolean>, captureOk: Map<String, Boolean>, chosenInject: String?, chosenCapture: String?) {
+            saveMethodState(MethodChoice.recordSelftest(methodState(), injectOk, captureOk, chosenInject, chosenCapture))
+            LinkLog.add("call audio: self-test remembered for this phone: inject ${chosenInject ?: "—"}, capture ${chosenCapture ?: "—"}")
+        }
+
+        /** The user's method pick for one direction ("auto" or an unknown id clears it); a running call restarts on it. */
+        fun setManual(dir: AudioMethods.Dir, id: String?) {
+            val s = MethodChoice.withManual(methodState(), android.os.Build.VERSION.SDK_INT, dir, id)
+            saveMethodState(s)
+            LinkLog.add("call audio: ${dir.wire} method " + (s.manual(dir)?.let { "set to $it by the user" } ?: "back to automatic"))
+            if (running) audioCtl.execute { lock.lock(); try { if (running) startHelperNow() } finally { lock.unlock() } }
+            refresh()
+        }
+
+        /**
+         * The user's answers after a test during a call ("could they hear you?"), attributed to the methods the
+         * helper last reported for a call — the client only says yes or no, it does not name methods.
+         */
+        fun recordFeedback(heardYou: Boolean, heardThem: Boolean) {
+            val info = helper.lastInfo
+            val inject = info?.optString("inject")?.takeIf { it.isNotEmpty() && it != "null" }
+            val capture = info?.optString("capture")?.takeIf { it.isNotEmpty() && it != "null" }
+            if (inject == null && capture == null) { Log.i(TAG, "audio feedback without a bridged call: ignored"); return }
+            saveMethodState(MethodChoice.recordFeedback(methodState(), inject, capture, heardYou, heardThem))
+            LinkLog.add("call audio feedback: the other side " + (if (heardYou) "could hear the client" else "could NOT hear the client (inject ${inject ?: "none"})") +
+                ", the client " + (if (heardThem) "could hear the other side" else "could NOT hear the other side (capture ${capture ?: "none"})") + ": remembered for this phone")
+            refresh()
+        }
+
+        /** The speaker/microphone fallback: calls are controlled from the client but stay on this phone itself.
+         *  Only while the catalogue layer's panel feature is on — off, call audio is exactly the base build's,
+         *  whatever an earlier session left in the preference. */
+        fun fallbackOn(): Boolean = features.isOn(Feature.CALL_AUDIO) && app.prefs.getBoolean(PREF_AUDIO_FALLBACK, false)
+
+        fun setFallback(on: Boolean) {
+            if (fallbackOn() == on) return
+            app.prefs.edit().putBoolean(PREF_AUDIO_FALLBACK, on).apply()
+            LinkLog.add("call audio: the speaker/microphone fallback is " +
+                (if (on) "on: calls stay on this phone (its speaker and microphone)" else "off: calls are bridged again"))
+            // A running call is handed back to the phone (or bridged again) by the next reconcile.
+            audioCtl.execute { reconcile() }
+            refresh()
+        }
+
+        /**
+         * Changed on this phone or from a client. A new choice forgets what the mute's check found; what the redirect modes
+         * did is kept when only switching between settings (each retry of a mode that breaks the downlink cost a few
+         * seconds of silence and a late uplink for the rest of that call: Redmi Note 8, 2026-11-25) and forgotten only when
+         * the setting already chosen is chosen again ("Choose this again to try anew") or by a self-test's new answer.
+         * [forget] false: all kept, for the debug hook's tests on the test line, which remember nothing themselves.
+         */
+        fun setMic(setting: MicPath.Setting, forget: Boolean = true) {
+            val again = setting == mic
+            app.prefs.edit().putString(PREF_MIC, setting.wire).remove(PREF_MIC_MUTE)
+                .apply { if (forget) remove(memoryKey); if (forget && again) remove(redirectKey) }.apply()
+            if (forget) helper.forgetAudioBlocked()
+            LinkLog.add("call audio: the phone's own mic during bridged calls: ${setting.wire}")
+            if (running) helper.local(setting.wire, LocalMutes.wantMicMute(setting == MicPath.Setting.MUTE, memory()), LocalMutes.wantCheck(memory()),
+                redirect = if (onlyTestLine()) JSONObject() else MicPath.memoryJson(redirectMemory()), muteMemory = if (onlyTestLine()) null else memory()?.wire)
+            refresh()
+        }
+
+        /** Kept for the debug hook `mic_mute on|off`: on = mute, off = the default. */
+        fun setMicSetting(on: Boolean) = setMic(if (on) MicPath.Setting.MUTE else MicPath.Setting.AUTO)
+
+        /**
+         * Status `helper`: the helper's state, the setting (`mic`, and `micMute` for older clients), what the phone's mic
+         * does in this call (`micPath` off | muted | open) and the uplink (this call's check, else what this phone remembers).
+         */
+        fun helperStatus(): JSONObject = helper.state().put("mic", mic.wire).put("micMute", micSetting).apply {
+            val live = if (running) helper.lastUplink?.optString("state")?.takeIf { it.isNotEmpty() } else null
+            (live ?: if (mic == MicPath.Setting.MUTE) memory()?.wire else redirectMemory().values.firstOrNull { it == MicPath.Verdict.OK }?.wire)?.let { put("uplink", it) }
+            if (running) helper.lastMic?.optString("path")?.takeIf { it.isNotEmpty() }?.let { put("micPath", it) }
+            // The call-audio methods this phone offers, the user's picks, and the speaker/microphone fallback
+            // (docs/CALL-AUDIO.md) — only while the catalogue layer's panel feature is on; off, the status is
+            // exactly the base build's.
+            if (features.isOn(Feature.CALL_AUDIO)) {
+                val ms = methodState()
+                put("methods", JSONArray().apply {
+                    for (m in AudioMethods.available(android.os.Build.VERSION.SDK_INT))
+                        put(JSONObject().put("id", m.id).put("dir", m.dir.wire))
+                })
+                put("pick", JSONObject().put("inject", ms.manualInject ?: "auto").put("capture", ms.manualCapture ?: "auto"))
+                if (fallbackOn()) put("fallback", true)
+            }
+        }
+
+        /** The self-test's first row: how this call's audio ran before the test paused it. */
+        fun pathRow(): JSONObject {
+            val info = helper.lastInfo
+            val inject = info?.optString("inject")?.takeIf { it.isNotEmpty() && it != "null" }
+            val capture = info?.optString("capture")?.takeIf { it.isNotEmpty() && it != "null" }
+            return JSONObject().put("name", "call-audio").put("ok", running && inject != null).put("note",
+                if (!running || info == null) "this call's audio was not bridged" else
+                    "inject=${inject ?: "NONE"} capture=${capture ?: "NONE"}; ${CallAudioReport.micLine(helper.lastUplink, micSetting, memory(), helper.lastMic, LocalMutes.canMute(CallAudio.silence, inject))}; " +
+                        "the tests below run with the phone's mic unmuted and the call in its own mode, except the mic rows")
+        }
+
+        /** The helper's start INFO for a call: one link-log line saying whether the uplink injection opened. */
+        fun onHelperInfo(o: JSONObject) {
+            infoAt = SystemClock.elapsedRealtime()
+            if (running) LinkLog.add(CallAudioReport.pathLine(o, micSetting, memory(), LocalMutes.canMute(CallAudio.silence, o.optString("inject"))))
+        }
+
+        /** A path-watch finding (the downlink delivering nothing, the injection not taken): straight into the link log. */
+        fun onHelperPath(p: JSONObject) {
+            if (running) p.optString("note").takeIf { it.isNotEmpty() }?.let { LinkLog.add("call audio: $it") }
+            // This phone gives Pol no call audio (only zeros in a real call; PathWatch never says so on the test
+            // line): give the call back to the phone (its own earpiece and microphone on again) instead of leaving
+            // both ends silent, and do not bridge this firmware's calls again (issue #13).
+            if (running && p.optString("event") == "down-zeros" && !onlyTestLine()) {
+                helper.rememberAudioBlocked()
+                LinkLog.add("call audio: this phone gives Pol no call audio: the call goes back to the Android phone " +
+                    "(its earpiece and microphone), and calls are not bridged on this phone until its software changes " +
+                    "or a self-test during a call hears call audio. If calls on the phone itself have no sound either, restart the phone once")
+                audioCtl.execute { reconcile(); broadcastCalls(); pushStatus() }
+            }
+        }
+
+        /** Call-audio diagnostics the helper took by itself: the last few are kept for a problem report (DiagStore). */
+        val diag = DiagStore(java.io.File(app.filesDir, "call-audio-diag.json"))
+
+        fun onHelperDiag(o: JSONObject) {
+            val info = helper.lastInfo
+            val context = JSONObject().put("bridged", running).put("calls", CallRegistry.active().size)
+                .put("capture", info?.optString("capture") ?: "–").put("inject", info?.optString("inject") ?: "–")
+                .put("mic", mic.wire).put("audio", helper.audioLevel())
+            diag.add(o, context)
+            LinkLog.add("call audio: diagnostics kept for a problem report (${DiagStore.triggerText(o.optString("trigger"))}" +
+                (if (o.optBoolean("testLine")) ", test line" else "") + ")")
+        }
+
+        /** The helper's mic report: log what changed, remember what the redirect guard found for this phone model. */
+        @Volatile private var lastMicSeen: JSONObject? = null
+        fun onHelperMic(m: JSONObject) {
+            val before = lastMicSeen
+            lastMicSeen = m
+            CallAudioReport.micEvent(m, before)?.let { LinkLog.add(it) }
+            val mode = MicPath.Redirect.of(m.optString("mode")) ?: return
+            MicPath.Verdict.of(m.optString("verdict"))?.let { if (!onlyTestLine()) rememberRedirect(mode, it, "in-call check") }
+        }
+
+        /** An uplink report (mic mute, check): follow its Telecom mute, log what changed, remember a result. */
+        fun onHelperUplink(u: JSONObject) {
+            val before = lastUplinkSeen
+            lastUplinkSeen = u
+            telecomWanted = u.optBoolean("telecomMicMute")
+            CallAudioReport.uplinkEvent(u, before)?.let { LinkLog.add(it) }
+            // Only the mute's check counts for the mute (the redirect mode's results come with the mic report). The test
+            // line says nothing about real calls.
+            if (u.optString("for", "mute") == "mute" && !onlyTestLine()) when (u.optString("state")) {
+                "ok" -> if (u.optBoolean("micMuted") && before?.optString("state") == "checking") remember(LocalMutes.Memory.OK)
+                "muted-locally-fixed" -> remember(LocalMutes.Memory.BREAKS_UPLINK)
+                // VOICE_UPLINK showed the iPhone neither with the mute nor without it: never checked again on this phone.
+                "unverified" -> if (u.optBoolean("blind") && memory() == null) remember(LocalMutes.Memory.UNVERIFIED)
+            }
+            audioCtl.execute { reconcile() }
+        }
+
+        private fun startHelper(rate: Int, capture: String, inject: String, captureSkip: List<String>, injectSkip: List<String>) {
+            val mem = memory()
+            telecomWanted = false
+            lastUplinkSeen = null
+            lastMicSeen = null
+            infoAt = 0
+            startChoice = inject
+            startCaptureChoice = capture
+            startCaptureSkip = captureSkip
+            startInjectSkip = injectSkip
+            sentActive = CallRegistry.hasActiveCall()
+            // The test line is VoIP with no far end: its results say nothing about real calls, so they are not remembered.
+            val test = onlyTestLine()
+            helper.start(rate, capture, inject, app.prefs.getInt("inject_ms", 40), test, mic = mic.wire,
+                micMute = LocalMutes.wantMicMute(micSetting, mem), micCheck = LocalMutes.wantCheck(mem),
+                redirect = if (test) JSONObject() else MicPath.memoryJson(redirectMemory()),
+                muteMemory = if (test) null else mem?.wire, active = sentActive,
+                captureSkip = captureSkip, injectSkip = injectSkip)
+        }
+
+        /** Once more with the choices this call's start used (a method pick changed mid-call, the one restart). */
+        private fun startHelperNow() =
+            startHelper(codec?.rate ?: 16000, startCaptureChoice, startChoice, startCaptureSkip, startInjectSkip)
+
+        /** Tells the helper when the bridged call becomes active (dialing → connected, hold → unhold) or stops being so. */
+        private fun updateActive() {
+            val now = CallRegistry.hasActiveCall()
+            if (now == sentActive) return
+            sentActive = now
+            helper.call(now)
+            Log.i(TAG, "bridged call ${if (now) "active: uplink on" else "not active: uplink held back"}")
+        }
+
+        /** A client reconnected (new link replacing its old one): the call audio follows it. */
+        fun handOver(old: Connection, new: Connection) {
+            lock.lock(); try { if (owner === old) owner = new } finally { lock.unlock() }
+        }
+
+        /** Audio control lock (a ReentrantLock so the ring path can give up waiting for it). */
+        private val lock = java.util.concurrent.locks.ReentrantLock()
+
+        /** A client answered or took a call ([cid] given), or dialed one (no call id yet: the claim binds to the
+         *  outgoing call when it appears). A claim covers that one call only (protocol §5.1). */
+        fun claim(c: Connection, cid: String? = null) {
+            c.lastAction = SystemClock.elapsedRealtime()
+            lock.lock(); try { claims.claim(keyOf(c), cid) } finally { lock.unlock() }
+            audioCtl.execute { reconcile() }
+        }
+
+        /** The client that owns [info]'s audio (answered / dialed / took this call), or null: it stays on the phone. */
+        fun ownerOf(info: CallInfo): Connection? =
+            AudioOwner.pick(targets(), ::keyOf, claims.keyFor(info.cid, info.dir == "out"))
+
+        /** Whether a call in this state wants its audio bridged (mirrors CallRegistry.wantsAudio on CallInfo). */
+        private fun wantsAudio(info: CallInfo): Boolean = when (info.state) {
+            "active", "holding" -> true
+            "dialing", "connecting" -> info.dir == "out"
+            else -> false
+        }
+
+        /**
+         * Keeps [owner] valid: it is the owner of the one bridged call (the first that wants audio), resolved
+         * per call from [claims] — a call nobody claimed (answered or dialed on the Android phone itself)
+         * has no owner and stays on the phone (AudioOwner).
+         */
+        /** [updateOwnerLocked] for callers outside audio control; false when the lock stayed busy for [waitMs]. */
+        fun updateOwner(waitMs: Long): Boolean {
+            if (!lock.tryLock(waitMs, TimeUnit.MILLISECONDS)) return false
+            try { updateOwnerLocked(); return true } finally { lock.unlock() }
+        }
+
+        private fun updateOwnerLocked(): Boolean {
+            val before = owner
+            val live = targets(real = CallRegistry.list().any { it.state != "ended" && !CallRegistry.isTestCall(app, it.cid) })
+            val calls = CallRegistry.list()
+            claims.prune(calls.filter { it.state != "ended" }.map { it.cid }.toSet())
+            // The bridged call is the first that wants audio (an active one before a held or dialing one), and its
+            // owner is the client that claimed THAT call. A call nobody claimed (answered or dialed on the Android
+            // phone itself) has no owner: nothing is bridged for it, even while another call is a client's.
+            val bridged = calls.filter { wantsAudio(it) }.minByOrNull { if (it.state == "active") 0 else 1 }
+            owner = bridged?.let { AudioOwner.pick(live, ::keyOf, claims.keyFor(it.cid, it.dir == "out")) }
+            return owner !== before
+        }
+
+        /** Which client claimed which call, by client key (a reconnect keeps its claims). */
+        private val claims = CallClaims { SystemClock.elapsedRealtime() }
+        private fun keyOf(c: Connection): String = c.peerKey?.joinToString("") { "%02x".format(it) } ?: "link@${System.identityHashCode(c)}"
+
+        /** Called every second and on every call/link change, on the audio-ctl thread. */
+        /** Owner the clients were last told about (claim() changes [owner] directly). */
+        private var announcedOwner: Connection? = null
+
+        fun reconcile() {
+            val t0 = SystemClock.elapsedRealtime()
+            lock.lock()
+            try { reconcileLocked() } finally {
+                lock.unlock()
+                SystemClock.elapsedRealtime().minus(t0).takeIf { it > 300 }?.let { Log.w(TAG, "audio reconcile held the lock $it ms") }
+            }
+        }
+
+        private fun reconcileLocked() {
+            updateOwnerLocked()
+            val o = owner
+            val changed = o !== announcedOwner
+            announcedOwner = o
+            val want = o != null && o.isUp && CallRegistry.wantsAudio() && !paused && !helper.audioBlocked() && !fallbackOn()
+            // The client's link dropped mid-call: wait a little for it to come back (AudioOwner.HOLD_MS) instead of
+            // giving the call to the phone's earpiece for the few seconds a relink takes (issue #13).
+            val t = target
+            val now = SystemClock.elapsedRealtime()
+            if (running && t != null && !t.isUp) {
+                if (targetLostAt == 0L) {
+                    targetLostAt = now
+                    if (CallRegistry.wantsAudio()) LinkLog.add("call audio: the link to ${t.name} dropped during the call: the call stays bridged " +
+                        "for up to ${AudioOwner.HOLD_MS / 1000} s while it reconnects")
+                }
+            } else targetLostAt = 0L
+            val hold = !want && AudioOwner.holdForReconnect(running, t?.isUp == true, CallRegistry.wantsAudio(), paused, helper.audioBlocked(),
+                if (targetLostAt > 0) now - targetLostAt else -1)
+            if (want && !running) start(o!!)
+            else if (!want && running && !hold) stop()
+            else if (running && o != null && target !== o) retarget(o)
+            else if (running) { checkMethods(); muteLocalMic(true); quietLocalEarpiece(true) }
+            if (running) updateActive()
+            if (changed) broadcastCalls()
+            // Keep the helper alive between calls too, so answering never waits for a launch.
+            if (!helper.connected && app.prefs.getBoolean("adb_paired", false)) helper.kick()
+        }
+
+        fun pause() { paused = true; audioCtl.submit { reconcile() }.get() }
+        fun resume() { paused = false; audioCtl.execute { reconcile() } }
+
+        private fun codecFor(c: Connection): VoiceCodec = try {
+            if ("opus" in c.codecs && OpusCodec.available()) OpusCodec() else PcmuCodec()
+        } catch (t: Throwable) {
+            Log.w(TAG, "opus init failed, using pcmu", t); PcmuCodec()
+        }
+
+        private fun startMessage(k: VoiceCodec) = Message(T.AUDIO_START, JSONObject().put("codec", k.name).put("rate", k.rate)
+            .put("ms", 20).put("up", true).put("bitrate", (k as? OpusCodec)?.bitrate ?: 64000))
+
+        private fun start(c: Connection) {
+            // Never wait for the helper here (this holds the audio lock): kick it; it attaches in the background
+            // and the next 1 s reconcile starts the audio.
+            if (!helper.connected || helper.isStale) {
+                helper.kick()
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastNoHelperLog > 5000) { lastNoHelperLog = now; Log.w(TAG, "no call audio yet: helper not running, starting it") }
+                return
+            }
+            val k = codecFor(c)
+            codec = k
+            target = c
+            seq = 0
+            lastUpSeq = -1
+            restarts = 0
+            running = true
+            uplinkMuted = false
+            resetStats()
+            helper.onDown = { pcm ->
+                val cc = target
+                val kk = codec
+                if (cc != null && kk != null && running) {
+                    val t0 = System.nanoTime()
+                    downSpacing.mark(t0)
+                    val frames = kk.encode(pcm)
+                    encodeNanos += System.nanoTime() - t0
+                    downFrames++
+                    for (f in frames) {
+                        val sq = seq++ and 0xffff
+                        sentAt[sq and 1023] = t0
+                        cc.sendAudio(AudioFrame(kk.id, sq, f).encoded())
+                    }
+                }
+            }
+            quietLocalEarpiece(true) // before the helper drops it to 0, so the saved level is the user's
+            if (features.isOn(Feature.CALL_AUDIO)) {
+                // The methods this phone remembers (docs/CALL-AUDIO.md): the user's pick, else the self-test's
+                // choice, else the ladder with the user-voted-down methods skipped.
+                val ms = methodState()
+                val sdk = android.os.Build.VERSION.SDK_INT
+                startHelper(k.rate, MethodChoice.pick(sdk, ms, AudioMethods.Dir.CAPTURE), MethodChoice.pick(sdk, ms, AudioMethods.Dir.INJECT),
+                    MethodChoice.skip(sdk, ms, AudioMethods.Dir.CAPTURE), MethodChoice.skip(sdk, ms, AudioMethods.Dir.INJECT))
+            } else {
+                // The base build's start: capture auto, the inject the self-test chose (device-wide pref).
+                startHelper(k.rate, "auto", app.prefs.getString("inject", "auto") ?: "auto", emptyList(), emptyList())
+            }
+            c.sendUrgent(startMessage(k))
+            muteLocalMic(true)
+            LinkService.running?.peripheral?.tune(c.transport.address, high = true)
+            Log.i(TAG, "call audio started: ${k.name} @ ${k.rate} to ${c.name}")
+        }
+
+        /** Moves running call audio to another client; the helper (and the Android phone's muting) keep running. */
+        private fun retarget(c: Connection) {
+            val old = target
+            val k = codecFor(c)
+            val oldCodec = codec
+            target = c
+            codec = k
+            seq = 0
+            lastUpSeq = -1
+            uplinkMuted = false
+            oldCodec?.release()
+            old?.sendUrgent(Message(T.AUDIO_STOP))
+            // The same phone back on a new link keeps its fast interval: no slow-down request in between (issue #13).
+            old?.takeIf { it.transport.address != c.transport.address }?.let { LinkService.running?.peripheral?.tune(it.transport.address, high = false) }
+            c.sendUrgent(startMessage(k))
+            LinkService.running?.peripheral?.tune(c.transport.address, high = true)
+            Log.i(TAG, "call audio moved from ${old?.name} to ${c.name}")
+            refresh()
+        }
+
+        /** Every call that wants audio is on Pol's own test line (none reaches a SIM). */
+        fun onlyTestLine(): Boolean {
+            val calls = CallRegistry.active()
+            return calls.isNotEmpty() && calls.all { CallRegistry.isTestCall(app, CallRegistry.cidOf(it)) }
+        }
+
+        /** The helper fell back from the interception API in the call's own mode: one restart at most (AudioRestart). */
+        private fun checkMethods() {
+            val info = helper.lastInfo ?: return
+            val since = if (infoAt > 0) SystemClock.elapsedRealtime() - infoAt else 0
+            if (!AudioRestart.wanted(android.os.Build.VERSION.SDK_INT, info, startChoice, restarts, since, CallRegistry.hasActiveCall())) return
+            restarts++
+            LinkLog.add("call audio: the phone refused the interception API in the call (capture ${info.optString("capture")}, inject ${info.optString("inject")}): restarting the call's audio once")
+            startHelperNow()
+        }
+
+        fun stop(sendStop: Boolean = true) { lock.lock(); try { stopLocked(sendStop) } finally { lock.unlock() } }
+
+        private fun stopLocked(sendStop: Boolean) {
+            if (!running) return
+            running = false
+            helper.onDown = null
+            val statsBefore = helper.lastStats
+            helper.stop()
+            val t = target
+            lastTiming = timingSummary(t)
+            reportStats(t, lastTiming, statsBefore)
+            if (sendStop) t?.sendUrgent(Message(T.AUDIO_STOP))
+            codec?.release()
+            codec = null
+            target = null
+            targetLostAt = 0L
+            telecomWanted = false
+            muteLocalMic(false)
+            quietLocalEarpiece(false)
+            t?.let { LinkService.running?.peripheral?.tune(it.transport.address, high = false) }
+            Log.i(TAG, "call audio stopped (down $downFrames frames, avg encode ${if (downFrames > 0) encodeNanos / downFrames / 1000 else 0} µs; " +
+                "up $upFrames frames, avg decode ${if (upFrames > 0) decodeNanos / upFrames / 1000 else 0} µs)")
+        }
+
+        /**
+         * Android's mic mute (Telecom) for a bridged call, only where the helper's plan says so: the user turned the
+         * phone's mic mute on, the vendor has no key of its own, and the uplink check has not undone it. On several HALs
+         * this mute also silences the injected uplink (issue #2), so it is never on by default. The iPhone's mute button
+         * is separate (it silences the injected uplink).
+         */
+        private fun muteLocalMic(on: Boolean) {
+            val want = on && telecomWanted
+            if (want && !CallRegistry.isMuted()) {
+                if (CallRegistry.mute(true)) { telecomMutedByUs = true; Log.i(TAG, "Android phone mic muted through Telecom for bridged call") }
+            } else if (!want && telecomMutedByUs) {
+                if (!CallRegistry.isMuted() || CallRegistry.mute(false)) { telecomMutedByUs = false; Log.i(TAG, "Android phone mic unmuted through Telecom") }
+            }
+        }
+
+        /**
+         * While the call is bridged to the iPhone, the Android phone's own earpiece goes to its lowest volume, and back
+         * there whenever it rises during the call (checked every second): Samsung's Qualcomm phones ignore the helper's
+         * voice-call mute (issue #13), and the call's volume can be set anew once the call has its audio mode, so the
+         * level set at the call's start did not always hold. The far end heard itself through the open microphone.
+         */
+        private fun quietLocalEarpiece(on: Boolean) {
+            try {
+                val s = android.media.AudioManager.STREAM_VOICE_CALL
+                if (on) {
+                    val min = if (android.os.Build.VERSION.SDK_INT >= 28) am.getStreamMinVolume(s) else 0
+                    val now = am.getStreamVolume(s)
+                    if (savedVolume < 0) savedVolume = now
+                    else if (now <= min) return
+                    else if (!volumeRaisedSaid) { volumeRaisedSaid = true; LinkLog.add("call audio: the phone's call volume rose to $now during the bridged call: lowered to $min again") }
+                    am.setStreamVolume(s, min, 0)
+                } else if (savedVolume >= 0) {
+                    volumeRaisedSaid = false
+                    am.setStreamVolume(s, savedVolume, 0)
+                    savedVolume = -1
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "volume change refused: ${t.message}")
+            }
+        }
+
+        fun onUplink(payload: ByteArray) {
+            val k = codec ?: return
+            val f = AudioFrame.parse(payload) ?: return
+            if (f.codec != k.id) return
+            val t0 = System.nanoTime()
+            // A gap in the sequence (frames dropped for lateness): conceal up to 2 frames instead of a hard gap.
+            val gap = if (lastUpSeq < 0) 1 else ((f.seq - lastUpSeq) and 0xffff)
+            if (gap == 0 || gap > 0x8000) {
+                // Duplicate / late. Several "late" frames in a row mean the client restarted its counter (its audio
+                // engine restarted after a route change): follow it instead of dropping its voice until it catches up.
+                if (gap == 0 || ++backwards < 3) return
+                Log.i(TAG, "uplink sequence restarted (${lastUpSeq} → ${f.seq}): following it")
+            }
+            backwards = 0
+            lastUpSeq = f.seq
+            upSpacing.mark(t0)
+            // Decoded (and concealed) anyway, so the decoder's state stays continuous; sent once the helper's path is open.
+            val ready = helper.lastInfo != null
+            if (gap in 2..3) repeat(gap - 1) { k.conceal()?.let { if (ready) helper.up(if (uplinkMuted) ShortArray(it.size) else it) }; upLost++ }
+            val pcm = k.decode(f.payload) ?: return
+            val t1 = System.nanoTime()
+            decodeNanos += t1 - t0
+            upFrames++
+            val sent = sentAt[f.seq and 1023]
+            if (sent != 0L && t1 - sent < 1_000_000_000L) { echoNanos += t1 - sent; echoCount++ }
+            if (!ready) { upEarly++; return }
+            helper.up(if (uplinkMuted) ShortArray(pcm.size) else pcm)
+        }
+    }
+}

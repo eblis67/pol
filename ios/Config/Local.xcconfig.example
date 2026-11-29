@@ -1,0 +1,4 @@
+// Copy to Local.xcconfig (same folder; git-ignored) and fill in your own values, then run `xcodegen generate`.
+POL_TEAM_ID = ABCDE12345
+POL_BUNDLE_ID = com.yourname.pol
+POL_DISPLAY_NAME = Cellular

@@ -1,0 +1,6 @@
+<!-- Pol notification glyph: the arch bridge as a white silhouette (24dp, 100-unit geometry). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="100" android:viewportHeight="100">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M8,80 C8,48 28,32 50,32 C72,32 92,48 92,80 L79,80 C79,57 67,45 50,45 C33,45 21,57 21,80 Z M0,80 H100 V89 H0 Z" />
+</vector>

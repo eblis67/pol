@@ -1,0 +1,12 @@
+title: Pol
+description: Your Android phone's calls, texts, contacts and call history on your iPhone, over an end-to-end encrypted Bluetooth link.
+baseurl: /pol
+url: https://eblis67.github.io
+theme: jekyll-theme-cayman
+plugins:
+  - jekyll-relative-links
+relative_links:
+  enabled: true
+  collections: false
+exclude:
+  - history

@@ -1,0 +1,108 @@
+# XcodeGen spec. Generate the project with:  cd ios && xcodegen generate
+name: Pol
+options:
+  bundleIdPrefix: app.pol
+  deploymentTarget:
+    iOS: "16.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    # Written by tools/release.sh from VERSION (MARKETING_VERSION without a pre-release suffix, as App Store rules
+    # want; CURRENT_PROJECT_VERSION = the Android versionCode). The release workflow checks they agree.
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1000099"
+    # Team, bundle id and display name come from Config/Pol.xcconfig + Config/Local.xcconfig (docs/BUILD.md).
+    CODE_SIGN_STYLE: Automatic
+packages:
+  PolCore:
+    path: PolCore
+  Perception:
+    url: https://github.com/pointfreeco/swift-perception
+    from: 2.0.9
+targets:
+  Pol:
+    type: application
+    platform: iOS
+    sources:
+      - path: Pol
+    dependencies:
+      - package: PolCore
+        product: PolCore
+      - package: Perception
+        product: Perception
+      # The Live Activity's UI (docs/LIVE-ACTIVITY.md): XcodeGen embeds the extension in the app,
+      # and the IPA step copies the whole .app, PlugIns included.
+      - target: PolLiveActivity
+    configFiles:
+      Debug: Config/Pol.xcconfig
+      Release: Config/Pol.xcconfig
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_FILE: Pol/Resources/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SUPPORTS_MACCATALYST: NO
+        # Paid-team entitlements: Communication Notifications (sender's picture in notifications) and Default Calling
+        # App (com.apple.developer.calling-app, iOS 18.2+: tel: links open this app). tools/reinstall-ios.sh first builds with
+        # POL_ENTITLEMENTS=Pol/Resources/Pol.entitlements POL_COMM_NOTIFICATIONS=YES and falls back to
+        # these defaults (no entitlement) when the signing service refuses it.
+        POL_ENTITLEMENTS: ""
+        POL_COMM_NOTIFICATIONS: "NO"
+        CODE_SIGN_ENTITLEMENTS: $(POL_ENTITLEMENTS)
+  # The Live Activity widget extension (docs/LIVE-ACTIVITY.md). Live Activities begin at iOS 16.1,
+  # so the extension's floor is 16.1 while the app stays at 16.0: on 16.0 the system never loads it.
+  # No entitlements and no App Group: content state travels through ActivityKit itself. The bundle id
+  # must extend the app's, which comes from the same xcconfig the app target uses.
+  PolLiveActivity:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.1"
+    sources:
+      - path: PolLiveActivity
+    dependencies:
+      - package: PolCore
+        product: PolCore
+    configFiles:
+      Debug: Config/Pol.xcconfig
+      Release: Config/Pol.xcconfig
+    info:
+      path: PolLiveActivity/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(POL_BUNDLE_ID).liveactivity
+  PolTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: PolTests
+    dependencies:
+      - target: Pol
+      - package: PolCore
+        product: PolCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.pol.tests
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Pol.app/Pol
+        BUNDLE_LOADER: $(TEST_HOST)
+        CODE_SIGNING_ALLOWED: NO
+schemes:
+  Pol:
+    build:
+      targets:
+        Pol: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - PolTests
+      # The protocol / crypto / framing tests live in the PolCore package:
+      #   cd ios/PolCore && ./test.sh   (or open Package.swift in Xcode and press ⌘U)
