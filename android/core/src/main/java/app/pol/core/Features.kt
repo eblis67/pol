@@ -35,7 +35,7 @@ object Feature {
     const val CALL_AUDIO = "callAudio"
 
     /** Every switch the panel knows, in panel order. */
-    val ALL = listOf(INTERNET, USSD, FIND, RINGER, FILES, LIVE_ACTIVITY, DEMO, CALL_AUDIO)
+    val ALL = listOf(DEMO, INTERNET, USSD, FIND, RINGER, FILES, LIVE_ACTIVITY, CALL_AUDIO)
 
     /** The switches whose feature exists in this build; the panels show only these. */
     val AVAILABLE = setOf(INTERNET, USSD, FIND, RINGER, FILES, DEMO, LIVE_ACTIVITY, CALL_AUDIO)

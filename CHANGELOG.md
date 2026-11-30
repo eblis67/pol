@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 1.0.3 — 2026-11-30
+
+- **Control panel: Demo mode is the first switch now** (the owner's standing
+  order). The other switches keep their order after it, and every switch is
+  still off by default.
+- **Fix: Recents showed nothing for callers who are not saved contacts** —
+  no name and no number, only the call icon, SIM, duration and time. Some
+  Android builds report an empty saved name for an unknown caller, and that
+  empty name hid the number behind it on the receiving side. An unknown
+  caller now shows their number in Recents, on the iPhone and in the Android
+  client; saved contacts still show their name.
+
 ## 1.0.2 — 2026-11-29
 
 - **Fix: the app still closed at once on opening — the real cause, found from

@@ -986,6 +986,14 @@ final class AppModel {
                 requestSync()
             case MsgType.callsBatch:
                 let b = try Control.body(CallsBatch.self, from: payload)
+                // Some Android builds report an empty cached name for a caller who is not a contact.
+                // A blank name must count as no name: kept, it would hide the number in Recents
+                // (the row shows the name when there is one, and the number only when there is none).
+                let items = b.items.map { c -> CallEntry in
+                    var c = c
+                    if let n = c.name, n.isEmpty { c.name = nil }
+                    return c
+                }
                 // First sync (new pairing): its whole history (all its pages) counts as seen, not as hundreds missed.
                 // (Int64.max marks a first sync in progress, saved with the snapshot: it survives the app being killed.)
                 if data.recentsSeenUpTo == nil { data.recentsSeenUpTo = data.recents.isEmpty ? Int64.max : (data.recents.map(\.id).max() ?? 0) }
@@ -993,12 +1001,18 @@ final class AppModel {
                 // A call missed in the last 10 minutes that we did not know yet: notify, as Phone does.
                 let known = data.recents.map(\.id).max() ?? 0
                 let fresh = Int64(Date().addingTimeInterval(-600).timeIntervalSince1970 * 1000)
-                for c in b.items where (c.type == 3) && c.id > known && c.date > fresh && !isBlocked(c.num) && !data.recents.isEmpty && !firstCallSync {
+                for c in items where (c.type == 3) && c.id > known && c.date > fresh && !isBlocked(c.num) && !data.recents.isEmpty && !firstCallSync {
                     Notifications.shared.showMissedCall(c, from: c.name ?? displayName(c.num), sim: simName(c.sub))
                 }
                 var byId = Dictionary(uniqueKeysWithValues: data.recents.map { ($0.id, $0) })
-                for c in b.items { byId[c.id] = c }
-                data.recents = byId.values.sorted { $0.date > $1.date }
+                for c in items { byId[c.id] = c }
+                // The same blank-name cleanup for entries stored by an earlier build, so their
+                // Recents rows show the number too, not only the ones this batch carried.
+                data.recents = byId.values.map { e -> CallEntry in
+                    var e = e
+                    if let n = e.name, n.isEmpty { e.name = nil }
+                    return e
+                }.sorted { $0.date > $1.date }
                 if data.recents.count > 3000 { data.recents.removeLast(data.recents.count - 3000) }
                 if firstCallSync && !b.more { data.recentsSeenUpTo = data.recents.map(\.id).max() ?? 0 }
                 persist()

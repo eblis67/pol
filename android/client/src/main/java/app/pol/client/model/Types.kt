@@ -28,7 +28,7 @@ fun contactOf(o: JSONObject) = Contact(o.getLong("id"), o.optString("name"),
     o.optJSONArray("phones").mapObjects { Phone(it.optString("n"), it.optString("type", "mobile"), it.optStringOrNull("label")) },
     o.optJSONArray("emails").strings(), o.optStringOrNull("photo"), o.optBoolean("starred"))
 
-fun callEntryOf(o: JSONObject) = CallEntry(o.getLong("id"), o.optString("num"), o.optStringOrNull("name"), o.optLong("date"),
+fun callEntryOf(o: JSONObject) = CallEntry(o.getLong("id"), o.optString("num"), o.optStringOrNull("name")?.takeIf { it.isNotBlank() }, o.optLong("date"),
     o.optInt("dur"), o.optInt("type"), o.optIntOrNull("sub"))
 
 val Sms.incoming get() = box == 1

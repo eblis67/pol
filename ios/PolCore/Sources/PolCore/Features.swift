@@ -20,7 +20,7 @@ public enum Feature {
     public static let callAudio = "callAudio"
 
     /// Every switch the panel knows, in panel order.
-    public static let all = [internet, ussd, find, ringer, files, liveActivity, demo, callAudio]
+    public static let all = [demo, internet, ussd, find, ringer, files, liveActivity, callAudio]
     /// The switches whose feature exists in this build; the panels show only these.
     public static let available: Set<String> = [internet, ussd, find, ringer, files, demo, liveActivity, callAudio]
 }
