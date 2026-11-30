@@ -123,6 +123,10 @@ object PhoneReport {
             val params = ble?.linkParams?.get(c.transport.address); val phy = ble?.linkPhy?.get(c.transport.address)
             s.kv("Client ${i + 1}", listOfNotNull(c.kind, "via ${c.transport.label}", if (c === hub.audio.target) "has the call audio" else null,
                 if (c in hub.targets()) null else "not receiving broadcasts", params, phy?.let { "PHY $it" }).joinToString(" · "))
+            // The session's pulse: how long since the client was last heard from, and how much has moved —
+            // a report can then show a session that was up on paper but silent (half-open) for minutes.
+            s.kv("Client ${i + 1} session", "last heard ${c.rxAgeMs() / 1000} s ago · ${c.rxRecords} records in · ${c.txRecords} out · " +
+                "shown as ${hub.linkShown(c).name.lowercase()}")
         }
         if (hub.onlyKind != null) s.kv("Test filter (only)", hub.onlyKind)
         val bt = app.getSystemService(BluetoothManager::class.java)?.adapter

@@ -148,9 +148,12 @@ class MainActivity : Activity() {
         val link = card(getString(R.string.section_link))
         val svc = LinkService.running
         val conn = app.hub.conn
+        // "Connected" only while the session is alive (Hub.linkShown): a session whose iPhone has gone
+        // silent is being checked, and the page says so instead of posing as connected over a dead link.
         val (state, stateColor) = when {
             svc?.peripheral?.enabled == false -> getString(R.string.state_bt_off) to R.color.bad
-            conn?.isUp == true -> getString(R.string.state_connected) + " · " + conn.transport.label to R.color.ok
+            app.hub.linkShown(conn) == Hub.LinkShown.CONNECTED -> getString(R.string.state_connected) + " · " + conn!!.transport.label to R.color.ok
+            app.hub.linkShown(conn) == Hub.LinkShown.CHECKING -> getString(R.string.state_checking) to R.color.warn
             !app.keys.isPaired -> getString(R.string.state_unpaired) to R.color.warn
             else -> getString(R.string.state_waiting) to R.color.muted
         }
@@ -158,7 +161,7 @@ class MainActivity : Activity() {
         // Paired devices: connected ones are marked; each can be removed on its own.
         val live = app.hub.targets()
         for (cl in app.keys.centrals()) {
-            val on = live.any { it.peerKey.contentEquals(cl.key) }
+            val on = live.any { it.peerKey.contentEquals(cl.key) && app.hub.linkShown(it) == Hub.LinkShown.CONNECTED }
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             r.addView(label((if (on) "● " else "○ ") + cl.name + (if (on) " · " + getString(R.string.state_connected) else ""),
                 if (on) R.color.ok else R.color.muted).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })

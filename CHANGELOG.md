@@ -2,7 +2,29 @@
 
 ## Unreleased
 
-## 1.0.5 — 2026-11-30
+## 1.0.6 — 2026-11-30
+
+- **Fix: the link could be dead for minutes while both phones showed "connected"** —
+  a session whose channel died without an error on either side (a half-open session)
+  was trusted until a 15-minute idle rule noticed: calls did not ring, texts waited,
+  and bridged calls ran with the downlink counted as sent into the dead channel and
+  zero uplink, until something unrelated rebuilt the session. Both sides now check
+  that a session still answers: the Android phone wakes a client that has been
+  silent for 90 s and closes the session if the wake goes unanswered (a sleeping
+  client that answers is checked less and less often, up to the old 15 minutes);
+  the iPhone probes a session that has been silent for a minute and rebuilds it
+  when the probe is not answered; a bridged call with no frame in either direction
+  for a minute closes its session so the call re-bridges on the relink instead of
+  playing into the void. "Connected" — in the app and in the notification — now
+  means the session is inside that liveness check, and a silent one shows as
+  "checking" instead. A call that was announced into a dead session is announced
+  again on the new one, so a still-ringing call rings after the relink. The L2CAP
+  listener is supervised now: when it fails it is reopened with a backoff until
+  it is back, instead of one reopen attempt whose own failure left no listener
+  at all. And the call figures now count the uplink end to end — captured,
+  encoded and sent on the iPhone; received, and dropped per reason (unparseable,
+  wrong codec, sequence, decode, wrong client, before the audio path opened) on
+  the Android phone — so a one-way call's report says where the voice stopped.
 
 - **Fix: the Lock Screen Live Activity kept showing a finished call** —
   after hanging up, the iPhone closed its own call screen, but the activity

@@ -36,19 +36,33 @@ object LinkPolicy {
     enum class Idle { KEEP, WAKE, CLOSE }
 
     /**
-     * A suspended iPhone app sends nothing and cannot answer pings, so silence alone means nothing. After
-     * [IDLE_WAKE_MS] of it the client is woken (GATT wake notification) and pinged; only a client that still says
-     * nothing [WAKE_ANSWER_MS] later is gone (a half-open session). Closing at once instead made the iPhone relink,
-     * handshake and sync every 15 minutes (seen 2026-11-23: 13 relinks in 3 hours).
+     * A suspended iPhone app sends nothing and cannot answer pings, so silence alone is not death — but it is
+     * not health either: a session whose peer is running answers within seconds (the iPhone pings every 25 s
+     * and answers our pings at once), and a suspended one answers the wake notification (its side checks the
+     * session on a wake and rebuilds a half-open one). So after [wakeAfterMs] of silence the client is woken
+     * once; a client still silent [WAKE_ANSWER_MS] after the wake is gone (a half-open session: the channel
+     * died without an error on either side) and is closed, so recovery starts at once. The flat 15-minute rule
+     * this replaces trusted a dead session for minutes at a time — the link page showed "connected" while
+     * calls went nowhere, in the foreground too (2026-11-30). A client that answers a wake and sleeps on is
+     * not woken at the same rate all night: each answered wake stretches its next allowance ×4 up to
+     * [IDLE_WAKE_MS] ([nextWakeAfter]); real traffic resets it (Hub, on calls and messages). Closing at once,
+     * without the wake, made the iPhone relink, handshake and sync every 15 minutes (seen 2026-11-23:
+     * 13 relinks in 3 hours) — the wake is what tells sleep from death.
      */
-    fun idle(silentMs: Long, sinceWakeMs: Long?): Idle = when {
-        silentMs < IDLE_WAKE_MS -> Idle.KEEP
+    fun idle(silentMs: Long, sinceWakeMs: Long?, wakeAfterMs: Long = WAKE_AFTER_MS): Idle = when {
+        silentMs < wakeAfterMs -> Idle.KEEP
         sinceWakeMs == null -> Idle.WAKE
         sinceWakeMs >= WAKE_ANSWER_MS -> Idle.CLOSE
         else -> Idle.KEEP
     }
+    /** Silence before a session that has gone quiet is first woken and checked. */
+    const val WAKE_AFTER_MS = 90_000L
+    /** The longest silence allowance, reached by a sleeping client that keeps answering its wakes. */
     const val IDLE_WAKE_MS = 15 * 60_000L
-    const val WAKE_ANSWER_MS = 45_000L
+    const val WAKE_ANSWER_MS = 20_000L
+
+    /** The silence allowance after a wake the client answered: it is asleep, not dead — check it less often. */
+    fun nextWakeAfter(answeredMs: Long): Long = (answeredMs * 4).coerceIn(WAKE_AFTER_MS, IDLE_WAKE_MS)
 
     /** With no session, a paired iPhone is woken this often (see Hub.wakeWithoutSession). */
     fun wakeUnlinked(sinceLastMs: Long) = sinceLastMs >= WAKE_UNLINKED_MS

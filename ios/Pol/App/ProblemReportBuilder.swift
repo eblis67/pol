@@ -213,6 +213,9 @@ final class AppEvents: @unchecked Sendable {
         if let a = model.lastAudioStats {
             l.append(String(format: "last call: playout delay %.0f ms (target %.0f), underruns %d, drained %.0f ms, added %.0f ms, lost %d of %d frames, arrival jitter %.1f ms, worst gap %.0f ms, io %.1f ms, out latency %.1f ms",
                             a.delayMs, a.playoutMs, a.underruns, a.trimmedMs, a.addedMs, a.lost, a.frames, a.jitterMs, a.worstGapMs, a.ioBufferMs, a.outputLatencyMs))
+            // The uplink chain on this side (the Android phone's report has its half): a "they heard
+            // nothing" report can now point at capture, the codec, the link, or the far side.
+            l.append("last call uplink: captured \(a.capturedFrames) frames, encoded and sent \(a.sentFrames), encode failures \(a.encodeFailed), link dropped \(model.link.audioDropped)")
         } else {
             l.append("last call: no call since the app started")
         }

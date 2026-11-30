@@ -104,4 +104,18 @@ final class LinkStartTests: XCTestCase {
         XCTAssertTrue(WakeCheck.stale(lastReceived: woken.addingTimeInterval(-60), wokenAt: woken))
         XCTAssertFalse(WakeCheck.stale(lastReceived: woken.addingTimeInterval(0.2), wokenAt: woken))
     }
+
+    func testASilentSessionIsProbedThenCountedDead() {
+        // 2026-11-30: a session whose channel died without an error posed as connected for minutes, in the
+        // foreground too. A live phone answers within a ping cycle (~25 s), so a minute of silence earns a
+        // probe — never an instant teardown (a just-woken app's timestamps can look stale) — and only a
+        // probe that itself goes unanswered condemns the session.
+        XCTAssertEqual(SilenceCheck.action(silentFor: 30, probingFor: nil), .ok)
+        XCTAssertEqual(SilenceCheck.action(silentFor: 59, probingFor: nil), .ok)
+        XCTAssertEqual(SilenceCheck.action(silentFor: 60, probingFor: nil), .probe)
+        XCTAssertEqual(SilenceCheck.action(silentFor: 300, probingFor: nil), .probe)
+        XCTAssertEqual(SilenceCheck.action(silentFor: 62, probingFor: 2), .ok)      // probe out, waiting
+        XCTAssertEqual(SilenceCheck.action(silentFor: 70, probingFor: 5), .dead)    // probe unanswered: half-open
+        XCTAssertEqual(SilenceCheck.action(silentFor: 10, probingFor: nil), .ok)    // it answered: silence counts afresh
+    }
 }

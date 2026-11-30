@@ -130,12 +130,25 @@ class LinkPolicyTest {
     // ------------------------------------------------------------------ idle sessions
 
     @Test fun silentClientIsWokenBeforeItIsDropped() {
-        val m = 60_000L
-        assertEquals(LinkPolicy.Idle.KEEP, LinkPolicy.idle(14 * m, null))
-        assertEquals(LinkPolicy.Idle.WAKE, LinkPolicy.idle(15 * m, null))
-        assertEquals(LinkPolicy.Idle.KEEP, LinkPolicy.idle(15 * m + 1000, 1000))     // woken, waiting for its answer
-        assertEquals(LinkPolicy.Idle.CLOSE, LinkPolicy.idle(16 * m, 60_000))         // woken a minute ago, still silent
+        // A running client answers within seconds (it pings every 25 s), so 90 s of silence earns a wake,
+        // not a quarter of an hour of trust (2026-11-30: dead sessions posed as "connected" for minutes).
+        assertEquals(LinkPolicy.Idle.KEEP, LinkPolicy.idle(89_000, null))
+        assertEquals(LinkPolicy.Idle.WAKE, LinkPolicy.idle(90_000, null))
+        assertEquals(LinkPolicy.Idle.KEEP, LinkPolicy.idle(95_000, 5_000))           // woken, waiting for its answer
+        assertEquals(LinkPolicy.Idle.CLOSE, LinkPolicy.idle(115_000, 25_000))        // woken 25 s ago, still silent: half-open
         assertEquals(LinkPolicy.Idle.KEEP, LinkPolicy.idle(5_000, null))             // it answered: silence counts afresh
+    }
+
+    @Test fun aSleepingClientThatAnswersIsCheckedLessAndLessOften() {
+        // The allowance stretches ×4 per answered wake up to the old flat 15 minutes, and never below the start.
+        assertEquals(360_000L, LinkPolicy.nextWakeAfter(90_000))
+        assertEquals(900_000L, LinkPolicy.nextWakeAfter(360_000))
+        assertEquals(900_000L, LinkPolicy.nextWakeAfter(900_000))
+        assertEquals(90_000L, LinkPolicy.nextWakeAfter(1_000))
+        // With the stretched allowance the same silence is still just sleep…
+        assertEquals(LinkPolicy.Idle.KEEP, LinkPolicy.idle(10 * 60_000, null, 900_000))
+        // …but a wake under it that goes unanswered still closes the session.
+        assertEquals(LinkPolicy.Idle.CLOSE, LinkPolicy.idle(16 * 60_000, 30_000, 900_000))
     }
 
     @Test fun withoutASessionThePairedIphoneIsWokenEveryThreeMinutes() {

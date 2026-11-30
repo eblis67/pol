@@ -5,6 +5,7 @@ import android.util.Log
 import app.pol.core.FramingException
 import app.pol.core.HandshakeException
 import app.pol.core.Kind
+import app.pol.core.LinkPolicy
 import app.pol.core.Message
 import app.pol.core.PeripheralHandshake
 import app.pol.core.Proto
@@ -43,6 +44,16 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
     @Volatile var lastRx = SystemClock.elapsedRealtime(); private set
     /** When the hub last woke this client for being silent (see LinkPolicy.idle); 0: never. */
     @Volatile var wokeAt = 0L
+    /** This session's current silence allowance before the hub wakes it to check it is alive (LinkPolicy.idle):
+     *  starts short, stretches ×4 per answered wake (a sleeping client), reset by real traffic (Hub). */
+    @Volatile var silentWakeMs = LinkPolicy.WAKE_AFTER_MS
+    /** Records received / written on this session, and the last record kind seen: when a stream dies the close
+     *  line says what the reader was in the middle of, so a problem report shows how the bytes stopped. */
+    @Volatile var rxRecords = 0L; private set
+    @Volatile var txRecords = 0L; private set
+    @Volatile private var lastKind = -1
+    /** How long since anything at all arrived from the client. */
+    fun rxAgeMs(now: Long = SystemClock.elapsedRealtime()) = now - lastRx
     /** Since when a record has been half received (0: none). A live stream completes records within milliseconds. */
     @Volatile private var partialSince = 0L
     @Volatile private var upAt = 0L
@@ -109,10 +120,10 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
         try {
             while (state != State.CLOSED) {
                 val it = prio.poll() ?: queue.poll() ?: prio.poll(20, TimeUnit.MILLISECONDS) ?: continue
-                if (it.raw != null) { transport.write(it.raw.encoded()); continue }
+                if (it.raw != null) { transport.write(it.raw.encoded()); txRecords++; continue }
                 if (it.audio && SystemClock.elapsedRealtime() - it.at > 60) { audioDelay.droppedLate(); continue }
                 val s = session ?: continue
-                transport.write(s.seal(it.channel, it.payload).encoded())
+                transport.write(s.seal(it.channel, it.payload).encoded()); txRecords++
                 if (it.audio) audioDelay.written((System.nanoTime() - it.atNs) / 1e6)
             }
         } catch (e: Exception) {
@@ -127,12 +138,18 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
             reader.append(b, 0, n)
             while (true) {
                 val r = reader.next() ?: break
+                rxRecords++
+                lastKind = r.kind
                 handle(r)
                 if (state == State.CLOSED) return
             }
             partialSince = if (reader.pendingBytes == 0) 0L else partialSince.takeIf { it != 0L } ?: lastRx
         } catch (e: FramingException) {
-            close("framing: ${e.message}")
+            // What the reader was in the middle of when the stream desynchronised: bytes still pending, the
+            // records before it and the last kind seen — a report can then tell a stream cut mid-record from
+            // junk arriving on an idle one.
+            close("framing: ${e.message} (pending ${reader.pendingBytes} B, after $rxRecords records, last kind $lastKind, " +
+                "up ${if (upAt > 0) (SystemClock.elapsedRealtime() - upAt) / 1000 else 0} s, last heard ${rxAgeMs() / 1000} s ago)")
         } catch (e: HandshakeException) {
             close("handshake: ${e.message}")
         } catch (e: SessionException) {

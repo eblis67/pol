@@ -190,7 +190,10 @@ class LinkService : Service() {
         val text = when {
             ble != null && ble?.enabled == false -> getString(R.string.notif_bt_off)
             !app.keys.isPaired -> getString(R.string.notif_link_unpaired)
-            c?.isUp == true -> getString(R.string.notif_link_connected)
+            // The same liveness rule as the app's link page (Hub.linkShown): a silent session is
+            // "checking", never "connected".
+            app.hub.linkShown(c) == Hub.LinkShown.CONNECTED -> getString(R.string.notif_link_connected)
+            app.hub.linkShown(c) == Hub.LinkShown.CHECKING -> getString(R.string.notif_link_checking)
             else -> getString(R.string.notif_link_waiting)
         }
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)

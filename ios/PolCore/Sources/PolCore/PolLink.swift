@@ -131,12 +131,19 @@ public final class PolLink: NSObject {
         return id
     }
 
+    /// Audio frames this link dropped before sending (not connected, backed up, unsealable): the call
+    /// figures' sending end, so a report can tell "never sent" from "sent but never arrived".
+    public private(set) var audioDropped = 0
+    /// Audio frames handed to the transport.
+    public private(set) var audioSent = 0
+
     public func sendAudio(_ frame: AudioFrame) {
         queue.async {
-            guard self.state.isConnected, let session = self.session else { return }
+            guard self.state.isConnected, let session = self.session else { self.audioDropped += 1; return }
             // Drop-late: if the transport is backed up by more than ~100 ms of audio, skip this frame.
-            if self.outBuffer.count > 4096 || self.audioBacklog > 5 { return }
-            guard let r = try? session.seal(channel: Proto.channelAudio, frame.encoded()) else { return }
+            if self.outBuffer.count > 4096 || self.audioBacklog > 5 { self.audioDropped += 1; return }
+            guard let r = try? session.seal(channel: Proto.channelAudio, frame.encoded()) else { self.audioDropped += 1; return }
+            self.audioSent += 1
             self.write(r.encoded())
         }
     }
@@ -263,6 +270,7 @@ public final class PolLink: NSObject {
             sessionSince = nil
         }
         partialSince = nil
+        silenceProbeAt = nil
         keepalive?.cancel(); keepalive = nil
         setupWatchdog?.cancel(); setupWatchdog = nil
         l2capTimer?.cancel(); l2capTimer = nil
@@ -399,6 +407,7 @@ public final class PolLink: NSObject {
 
     private func received(_ data: Data) {
         lastReceivedAt = Date()
+        silenceProbeAt = nil   // the session answered: no probe outstanding
         reader.append(data)
         do {
             while let r = try reader.next() { try handle(r) }
@@ -522,15 +531,36 @@ public final class PolLink: NSObject {
         }
     }
 
+    /// When the outstanding silence probe ping went out (SilenceCheck); nil: none. Any traffic clears it.
+    private var silenceProbeAt: Date?
+
     private func startKeepalive() {
         keepalive?.cancel()
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now() + 25, repeating: 25)
-        // Only a ping: no client-side timeout. While suspended this timer does not run, so on wake-up
-        // a receive timestamp could look stale even though the link is fine. CoreBluetooth reports real disconnects.
+        // A ping, and — since 1.0.6 — a check that the session still answers (SilenceCheck): a channel can
+        // die without any stream error or disconnect (half-open), and until this check existed such a session
+        // posed as connected for minutes, in the foreground too (2026-11-30). While suspended this timer does
+        // not run, so a sleeping app never tears its own session down; on wake-up the probe is a fresh ping,
+        // which a live phone answers at once — the stale receive timestamp alone never condemns the session.
         t.setEventHandler { [weak self] in
             guard let self else { return }
             if let p = self.partialSince, Date().timeIntervalSince(p) > 10 { self.failAndRetry("stream stalled mid-record"); return }
+            if self.session != nil {
+                let now = Date()
+                switch SilenceCheck.action(silentFor: now.timeIntervalSince(self.lastReceivedAt),
+                                           probingFor: self.silenceProbeAt.map { now.timeIntervalSince($0) }) {
+                case .probe:
+                    self.silenceProbeAt = now
+                    self.log("no traffic from the Android phone for \(Int(now.timeIntervalSince(self.lastReceivedAt))) s: probing the session")
+                case .dead:
+                    self.silenceProbeAt = nil
+                    self.failAndRetry("the Android phone stopped answering (silent \(Int(now.timeIntervalSince(self.lastReceivedAt))) s)")
+                    return
+                case .ok:
+                    break
+                }
+            }
             self.sendNow(MsgType.ping, PingBody(ts: Int64(Date().timeIntervalSince1970 * 1000)))
         }
         t.resume()

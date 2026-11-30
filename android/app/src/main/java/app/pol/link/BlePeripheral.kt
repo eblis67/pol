@@ -85,6 +85,7 @@ class BlePeripheral(private val ctx: Context, private val onTransport: (Transpor
         runCatching { adapter?.bluetoothLeAdvertiser?.stopAdvertisingSet(advCallback) }   // also a pending start's set
         startPending = false
         advSet = null
+        l2capGen++   // the listener loop of this run must not reopen after us
         runCatching { l2cap?.close() }
         l2cap = null
         gattPipes.values.forEach { it.close() }
@@ -94,31 +95,62 @@ class BlePeripheral(private val ctx: Context, private val onTransport: (Transpor
         dropKeepers()
     }
 
+    /** Generation of the current L2CAP listener: bumped on every (re)start and on stop, so a listener loop
+     *  from an older start can never reopen alongside its replacement (the old code recursed from the dying
+     *  accept thread, leaked the old server socket, and if the reopen itself threw, no listener — and no
+     *  retry — was left at all: links then waited minutes for a peripheral restart, 2026-11-30). */
+    @Volatile private var l2capGen = 0
+
     @android.annotation.TargetApi(29) // started only on Android 10+
     private fun startL2cap() {
-        val ss = adapter!!.listenUsingInsecureL2capChannel()   // insecure on purpose: see LinkSecurity
-        l2cap = ss
-        psm = ss.psm
-        Thread({
-            while (running) {
-                try {
+        val gen = ++l2capGen
+        Thread({ l2capLoop(gen) }, "l2cap-accept").start()
+    }
+
+    /** One listener for the life of the peripheral: accept until the socket fails, close it, reopen with a
+     *  short backoff, and keep retrying until a listener is up again (or we stop). The PSM changes with each
+     *  reopen — the iPhone reads it fresh on every setup, so a reopen costs it one discovery, not the link. */
+    private fun l2capLoop(gen: Int) {
+        var backoffMs = 500L
+        while (running && gen == l2capGen) {
+            val ss = try {
+                adapter!!.listenUsingInsecureL2capChannel()   // insecure on purpose: see LinkSecurity
+            } catch (e: Exception) {
+                if (running && gen == l2capGen) {
+                    Log.w(TAG, "l2cap listen failed: ${e.message}; retrying in $backoffMs ms")
+                    LinkLog.add("L2CAP listener failed to open: ${e.message}; retrying")
+                    sleepQuietly(backoffMs)
+                    backoffMs = (backoffMs * 2).coerceAtMost(5_000L)
+                }
+                continue
+            }
+            if (gen != l2capGen || !running) { runCatching { ss.close() }; return }
+            l2cap = ss
+            psm = ss.psm
+            backoffMs = 500L
+            try {
+                while (running && gen == l2capGen) {
                     val sock = ss.accept()
                     Log.i(TAG, "l2cap accepted from ${sock.remoteDevice.address}")
                     onTransport(L2capTransport(sock))
-                } catch (e: IOException) {
-                    if (running) {
-                        // The listener died while we still run (Bluetooth hiccup): open a new one, or every later
-                        // link would wait for the L2CAP timeout and fall back to GATT.
-                        Log.w(TAG, "l2cap accept failed: ${e.message}; reopening the listener")
-                        LinkLog.add("L2CAP listener failed; reopening")
-                        Thread.sleep(1000)
-                        if (running) runCatching { startL2cap() }.onFailure { LinkLog.add("L2CAP reopen failed: ${it.message}") }
-                    }
-                    break
                 }
+            } catch (e: IOException) {
+                if (running && gen == l2capGen) {
+                    // The listener died while we still run (Bluetooth hiccup, this stack tears the listener
+                    // down with a channel): reopen, or every later link waits for the L2CAP timeout and
+                    // falls back to GATT.
+                    Log.w(TAG, "l2cap accept failed: ${e.message}; reopening the listener")
+                    LinkLog.add("L2CAP listener failed: ${e.message}; reopening")
+                }
+            } finally {
+                runCatching { ss.close() }
+                if (l2cap === ss) l2cap = null
             }
-        }, "l2cap-accept").start()
+            if (running && gen == l2capGen) sleepQuietly(backoffMs)
+        }
     }
+
+    private fun sleepQuietly(ms: Long) { try { Thread.sleep(ms) } catch (_: InterruptedException) { } }
 
     private fun startGatt() {
         val s = manager.openGattServer(ctx, gattCallback) ?: throw IOException("no GATT server")

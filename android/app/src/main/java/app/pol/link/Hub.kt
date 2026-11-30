@@ -273,7 +273,7 @@ class Hub(private val app: PolApp) : ConnectionListener {
         app.sims.watch { if (radioPushPending.compareAndSet(false, true)) work.schedule({ radioPushPending.set(false); runCatching { pushStatus() } }, 2, TimeUnit.SECONDS) }
         work.scheduleWithFixedDelay({ runCatching { pushStatus(); watchdog() }.onFailure { Log.e(TAG, "watchdog", it) } }, 60, 60, TimeUnit.SECONDS)
         work.scheduleWithFixedDelay({ runCatching { pushUnread() }; runCatching { retryReadMarks() } }, 60, 60, TimeUnit.SECONDS)
-        work.scheduleWithFixedDelay({ runCatching { stallCheck() } }, 5, 5, TimeUnit.SECONDS)
+        work.scheduleWithFixedDelay({ runCatching { stallCheck() }; runCatching { livenessCheck() } }, 5, 5, TimeUnit.SECONDS)
         work.scheduleWithFixedDelay({ runCatching { lePulse() } }, LinkPolicy.PULSE_EVERY_S, LinkPolicy.PULSE_EVERY_S, TimeUnit.SECONDS)
         pulseBurst()   // a restart drops the iPhone's session like an app close does
         audioCtl.scheduleWithFixedDelay({ runCatching { audio.reconcile() }.onFailure { Log.e(TAG, "audio reconcile", it) } }, 1, 1, TimeUnit.SECONDS)
@@ -344,6 +344,10 @@ class Hub(private val app: PolApp) : ConnectionListener {
         LinkLog.add("link up (${c.name}, ${c.transport.label}) from ${LinkLog.short(c.transport.address)}")
         refresh()
         c.send(callListMessage(c))
+        // Live calls are announced again, not just listed: a ring whose call.state went into the session
+        // this one replaces never reached the client, and the bare list only ends calls on a client — it
+        // never starts one. Re-sent here, a still-ringing call rings on the new session too.
+        for (info in CallRegistry.list()) if (info.state != "ended") c.sendUrgent(Message(T.CALL_STATE, callJson(info, c)))
         // The control panel state (§5.4) goes out with the handshake, so a reconnected client shows the
         // switches as they are — and hears about a switch it flipped while away being already applied.
         c.send(Message(T.FEATURES_STATE, features.json()))
@@ -406,9 +410,14 @@ class Hub(private val app: PolApp) : ConnectionListener {
         refresh()
     }
 
-    override fun onAudio(c: Connection, payload: ByteArray) { if (c === audio.target) audio.onUplink(payload) }
+    override fun onAudio(c: Connection, payload: ByteArray) {
+        if (c === audio.target) audio.onUplink(payload) else audio.noteForeignAudio()
+    }
 
     override fun onMessage(c: Connection, m: Message) {
+        // Real traffic (not the keep-alive exchange): this client is awake and using the link, so its
+        // liveness allowance goes back to the short one (LinkPolicy.idle).
+        if (m.t != T.PING && m.t != T.PONG) c.silentWakeMs = LinkPolicy.WAKE_AFTER_MS
         // A test client (dry transport) may only touch calls on Pol's own test line, never a real call.
         // Taking the audio (answer, take) or a self-test needs every live call to be on the test line.
         if (c.transport.dry && m.t in TestGuards.callControls) {
@@ -916,9 +925,9 @@ class Hub(private val app: PolApp) : ConnectionListener {
     private val lastStatusSent = ConcurrentHashMap<Connection, String>()
 
     /**
-     * A suspended iPhone sends nothing for long stretches, so silence is normal: never drop the link for it.
-     * The BLE supervision timeout and L2CAP EOF tell us when the iPhone is really gone. We ping once a minute; after
-     * 15 min of silence we wake it once and end the session only if it still does not answer (LinkPolicy.idle).
+     * A suspended iPhone sends nothing for long stretches, so silence alone never closes a session here: the
+     * wake tells sleep from death (LinkPolicy.idle, checked every 5 s in [livenessCheck]). We ping once a
+     * minute; a client that is running answers at once, and a suspended one answers the wake.
      */
     /** Pulses soon after a session ended or the service started, while the iPhone is most likely to be reconnecting. */
     private fun pulseBurst() {
@@ -944,16 +953,44 @@ class Hub(private val app: PolApp) : ConnectionListener {
         audioCtl.execute { keepHelperWarm() }
         if (targets().isNotEmpty()) lastClientSeen = SystemClock.elapsedRealtime()
         for (c in conns) {
-            val now = SystemClock.elapsedRealtime()
-            if (c.wokeAt in 1 until c.lastRx) { LinkLog.add("${c.name} answered the wake in %.1f s".format((c.lastRx - c.wokeAt) / 1000.0)); c.wokeAt = 0 }
-            when (LinkPolicy.idle(now - c.lastRx, c.wokeAt.takeIf { it > c.lastRx }?.let { now - it })) {
-                LinkPolicy.Idle.CLOSE -> { c.close("no answer to a wake after 15 min of silence"); continue }
-                LinkPolicy.Idle.WAKE -> { c.wokeAt = now; LinkLog.add("${c.name} silent for 15 min: wake ${if (c.transport.label != "memory") wake(c) else "skipped (test link)"}") }
-                LinkPolicy.Idle.KEEP -> Unit
+            if (c.wokeAt in 1 until c.lastRx) {
+                LinkLog.add("${c.name} answered the wake in %.1f s".format((c.lastRx - c.wokeAt) / 1000.0))
+                c.wokeAt = 0
+                // It answered and went back to sleep: check it less often (LinkPolicy.nextWakeAfter).
+                c.silentWakeMs = LinkPolicy.nextWakeAfter(c.silentWakeMs)
             }
             c.send(Message(T.PING, JSONObject().put("ts", System.currentTimeMillis())))
         }
         wakeWithoutSession()
+    }
+
+    /**
+     * Every 5 s: is each established session still alive? A session is only trusted while its client is heard
+     * from; past its silence allowance it is woken once, and a client that still does not answer is closed as
+     * half-open (LinkPolicy.idle) — recovery (the client's own reconnect, our pulses and wakes) then rebuilds
+     * it in seconds instead of the link quietly being dead for minutes while every page showed "connected".
+     */
+    private fun livenessCheck() {
+        val now = SystemClock.elapsedRealtime()
+        for (c in conns) {
+            if (!c.isUp) continue
+            when (LinkPolicy.idle(now - c.lastRx, c.wokeAt.takeIf { it > c.lastRx }?.let { now - it }, c.silentWakeMs)) {
+                LinkPolicy.Idle.CLOSE -> { LinkLog.add("${c.name}: no answer to a wake — the session was half-open, closing it"); c.close("no answer to a wake (half-open session)"); continue }
+                LinkPolicy.Idle.WAKE -> { c.wokeAt = now; LinkLog.add("${c.name} silent for ${(now - c.lastRx) / 1000} s: wake ${if (c.transport.label != "memory") wake(c) else "skipped (test link)"}") }
+                LinkPolicy.Idle.KEEP -> Unit
+            }
+        }
+    }
+
+    /** The link as it may be shown and acted on: a session counts as connected only while the client is
+     *  inside its liveness allowance — heard from recently, or asleep but answering its wakes. Past it the
+     *  session is being checked (a wake is out) or is about to be closed as half-open: not "connected". */
+    enum class LinkShown { CONNECTED, CHECKING, DOWN }
+
+    fun linkShown(c: Connection? = conn): LinkShown = when {
+        c == null || !c.isUp -> LinkShown.DOWN
+        c.rxAgeMs() < c.silentWakeMs -> LinkShown.CONNECTED
+        else -> LinkShown.CHECKING
     }
 
     /**
@@ -1016,6 +1053,10 @@ class Hub(private val app: PolApp) : ConnectionListener {
         for (c in to) {
             // Wake first, then the record (protocol §1): a suspended iPhone app must be running before the
             // record is written, or the ring waits in a channel nothing drains until the app next wakes.
+            // A session that has been silent a while may be half-open: say so in the log (the liveness
+            // check will close it and the call is re-announced on the new session, see onEstablished).
+            val silentS = c.rxAgeMs() / 1000
+            if (silentS > 30) LinkLog.add("call ${info.cid} ${info.state}: ${c.name} last heard $silentS s ago — woke it first")
             wake(c)
             c.sendUrgent(Message(T.CALL_STATE, callJson(info, c)))
         }
@@ -1144,6 +1185,8 @@ class Hub(private val app: PolApp) : ConnectionListener {
         private var restarts = 0
         /** What the helper was last told: the bridged call is active (the uplink flows only then). */
         @Volatile private var sentActive = false
+        /** No frame in either direction for this long during an active bridged call: the session is dead. */
+        private val DEAD_FRAME_MS = 60_000L
         private var savedVolume = -1
         @Volatile private var volumeRaisedSaid = false
         /** When the client with the call's audio lost its link (elapsed ms; 0: it has one), see AudioOwner.holdForReconnect. */
@@ -1171,8 +1214,13 @@ class Hub(private val app: PolApp) : ConnectionListener {
         val upSpacing = Spacing()
         fun resetStats() {
             downFrames = 0; encodeNanos = 0; upFrames = 0; decodeNanos = 0; echoNanos = 0; echoCount = 0; upLost = 0; upEarly = 0
+            upParseDrop = 0; upCodecDrop = 0; upSeqDrop = 0; upDecodeDrop = 0; foreignAudio = 0
             downSpacing.reset(); upSpacing.reset(); target?.audioDelay?.reset()
         }
+
+        /** When a call-audio frame last moved in either direction (elapsed ms): during a bridged call frames
+         *  flow continuously both ways, so a long gap means the session underneath died, not a quiet call. */
+        @Volatile private var lastFrameAt = 0L
 
         /** [timingSummary] of the last call (debug hooks). */
         @Volatile var lastTiming = ""; private set
@@ -1187,6 +1235,8 @@ class Hub(private val app: PolApp) : ConnectionListener {
                 (d?.let { "link queue %.1f ms avg %.0f ms max, %d late, %d overflow; ".format(it.avgMs, it.maxMs, it.late, it.overflow) } ?: "") +
                 "up %d frames (%d before the call's audio path opened), arrival jitter %.1f ms worst %.0f ms (%d long gaps), concealed %d".format(
                     upFrames, upEarly, upSpacing.jitterMs, upSpacing.worstMs, upSpacing.longGaps, upLost) +
+                "; uplink dropped: parse %d, codec %d, sequence %d, decode %d, %d from a client without the call's audio".format(
+                    upParseDrop, upCodecDrop, upSeqDrop, upDecodeDrop, foreignAudio) +
                 (link?.let { "; $it" } ?: "")
         }
 
@@ -1555,6 +1605,18 @@ class Hub(private val app: PolApp) : ConnectionListener {
             } else targetLostAt = 0L
             val hold = !want && AudioOwner.holdForReconnect(running, t?.isUp == true, CallRegistry.wantsAudio(), paused, helper.audioBlocked(),
                 if (targetLostAt > 0) now - targetLostAt else -1)
+            // A bridged call whose frames stopped in BOTH directions is bridged over a dead session (during
+            // a call, frames flow continuously; a quiet room still sends them). Close the session — the hold
+            // below keeps the call for the relink — instead of counting downlink into the void and reporting
+            // "up 0" at the end (2026-11-30: whole calls ran over a session the iPhone had left).
+            if (running && sentActive && lastFrameAt > 0 && now - lastFrameAt > DEAD_FRAME_MS) {
+                val dead = target
+                if (dead != null && dead.isUp) {
+                    LinkLog.add("call audio: no frame in either direction for ${(now - lastFrameAt) / 1000} s during a bridged call: closing the dead session")
+                    lastFrameAt = now   // once: the close starts the relink, the hold keeps the call meanwhile
+                    dead.close("call audio silent: session dead")
+                }
+            }
             if (want && !running) start(o!!)
             else if (!want && running && !hold) stop()
             else if (running && o != null && target !== o) retarget(o)
@@ -1592,6 +1654,7 @@ class Hub(private val app: PolApp) : ConnectionListener {
             seq = 0
             lastUpSeq = -1
             restarts = 0
+            lastFrameAt = SystemClock.elapsedRealtime()
             running = true
             uplinkMuted = false
             resetStats()
@@ -1599,6 +1662,7 @@ class Hub(private val app: PolApp) : ConnectionListener {
                 val cc = target
                 val kk = codec
                 if (cc != null && kk != null && running) {
+                    lastFrameAt = SystemClock.elapsedRealtime()
                     val t0 = System.nanoTime()
                     downSpacing.mark(t0)
                     val frames = kk.encode(pcm)
@@ -1730,17 +1794,27 @@ class Hub(private val app: PolApp) : ConnectionListener {
             }
         }
 
+        /** Uplink frames that arrived but were dropped, by the check that dropped them (call figures). */
+        @Volatile var upParseDrop = 0L; private set
+        @Volatile var upCodecDrop = 0L; private set
+        @Volatile var upSeqDrop = 0L; private set
+        @Volatile var upDecodeDrop = 0L; private set
+        /** Audio frames that arrived on a connection that does not hold the call's audio (dropped in Hub.onAudio). */
+        @Volatile var foreignAudio = 0L; private set
+        fun noteForeignAudio() { foreignAudio++ }
+
         fun onUplink(payload: ByteArray) {
             val k = codec ?: return
-            val f = AudioFrame.parse(payload) ?: return
-            if (f.codec != k.id) return
+            val f = AudioFrame.parse(payload) ?: run { upParseDrop++; return }
+            if (f.codec != k.id) { upCodecDrop++; return }
+            lastFrameAt = SystemClock.elapsedRealtime()
             val t0 = System.nanoTime()
             // A gap in the sequence (frames dropped for lateness): conceal up to 2 frames instead of a hard gap.
             val gap = if (lastUpSeq < 0) 1 else ((f.seq - lastUpSeq) and 0xffff)
             if (gap == 0 || gap > 0x8000) {
                 // Duplicate / late. Several "late" frames in a row mean the client restarted its counter (its audio
                 // engine restarted after a route change): follow it instead of dropping its voice until it catches up.
-                if (gap == 0 || ++backwards < 3) return
+                if (gap == 0 || ++backwards < 3) { upSeqDrop++; return }
                 Log.i(TAG, "uplink sequence restarted (${lastUpSeq} → ${f.seq}): following it")
             }
             backwards = 0
@@ -1749,7 +1823,7 @@ class Hub(private val app: PolApp) : ConnectionListener {
             // Decoded (and concealed) anyway, so the decoder's state stays continuous; sent once the helper's path is open.
             val ready = helper.lastInfo != null
             if (gap in 2..3) repeat(gap - 1) { k.conceal()?.let { if (ready) helper.up(if (uplinkMuted) ShortArray(it.size) else it) }; upLost++ }
-            val pcm = k.decode(f.payload) ?: return
+            val pcm = k.decode(f.payload) ?: run { upDecodeDrop++; return }
             val t1 = System.nanoTime()
             decodeNanos += t1 - t0
             upFrames++

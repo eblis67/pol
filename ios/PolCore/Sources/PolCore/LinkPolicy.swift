@@ -75,3 +75,27 @@ public enum WakeCheck {
     /// The session did not answer: nothing arrived since the wake.
     public static func stale(lastReceived: Date, wokenAt: Date) -> Bool { lastReceived < wokenAt }
 }
+
+/// What the link does about a session that has gone quiet (PolLink's keepalive check). A live Android phone
+/// answers our ping at once and pings us every minute, and our own ping goes out every 25 s — so a session
+/// whose peer is alive hears from it at least every ~25 s (the ping's pong). Silence past [probeAfter] earns
+/// one probe ping; a session still silent [answerSeconds] after the probe is half-open — its channel died
+/// without a stream error on either side (2026-11-30: minutes of "connected" over a dead channel, with the
+/// app in the foreground too, until something else happened to rebuild it) — and is rebuilt at once. While
+/// this app is suspended the check does not run at all (its timer is frozen with it), so a sleeping phone
+/// is never torn down by it; the Android phone's wake check covers that side.
+public enum SilenceCheck {
+    public enum Action: Equatable { case ok, probe, dead }
+    /// Silence before a probe ping is sent.
+    public static let probeAfter: TimeInterval = 60
+    /// Silence after the probe before the session counts as dead.
+    public static let answerSeconds: TimeInterval = 5
+
+    /// - Parameters:
+    ///   - silentFor: seconds since anything last arrived from the Android phone.
+    ///   - probingFor: seconds since the probe ping went out (nil: no probe outstanding).
+    public static func action(silentFor: TimeInterval, probingFor: TimeInterval?) -> Action {
+        if let p = probingFor { return p >= answerSeconds ? .dead : .ok }
+        return silentFor >= probeAfter ? .probe : .ok
+    }
+}

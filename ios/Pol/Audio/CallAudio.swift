@@ -138,6 +138,10 @@ final class CallAudio: @unchecked Sendable {
     private(set) var stats = Stats()
     struct Stats { var ioBufferMs = 0.0; var inputLatencyMs = 0.0; var outputLatencyMs = 0.0; var playoutMs = 0.0
         var underruns = 0; var trimmedMs = 0.0; var lost = 0
+        /// The uplink, counted end to end on this side: frames taken from the microphone, frames the codec
+        /// refused, frames handed to the link. With the Android phone's received/dropped figures a report
+        /// can now say where "up 0" died instead of only that it did.
+        var capturedFrames = 0; var encodeFailed = 0; var sentFrames = 0
         /// Mean playout delay the listener had (the buffer's level), and quiet audio added to reach the target.
         var delayMs = 0.0; var addedMs = 0.0
         /// Frame arrival spacing over the link: mean |gap − 20 ms| and the worst gap seen (BLE jitter).
@@ -502,6 +506,11 @@ final class CallAudio: @unchecked Sendable {
                                       rtt, snapshot.delayMs, snapshot.playoutMs, spreadMs, concealedMs, snapshot.underruns, snapshot.trimmedMs,
                                       Double(playout.speechTrimmed) / playRate * 1000, snapshot.addedMs, snapshot.lost,
                                       snapshot.frames, snapshot.jitterMs, snapshot.worstGapMs, playout.driftPpm, snapshot.ioBufferMs, snapshot.outputLatencyMs))
+        // The uplink's own figures, next to the Android phone's half (it arrives as audio.stats): captured
+        // from the microphone, refused by the codec, handed to the link, dropped by the link, held back
+        // before the call connected — the chain a "the other side heard nothing" report has to localise.
+        LinkJournal.shared.add("call audio: uplink: captured \(snapshot.capturedFrames) frames, encoded \(snapshot.sentFrames), encode failures \(snapshot.encodeFailed), " +
+            "held back \(heldBack) before the call connected, link dropped \(link.audioDropped) of \(link.audioSent + link.audioDropped) sent")
         DispatchQueue.main.async { MainActor.assumeIsolatedCompat { AppModel.shared.lastAudioStats = snapshot } }
     }
 
@@ -571,9 +580,13 @@ final class CallAudio: @unchecked Sendable {
         while captureAcc.count >= frame {
             let chunk = silent ? [Int16](repeating: 0, count: frame) : Array(captureAcc.prefix(frame))
             captureAcc.removeFirst(frame)
+            stats.capturedFrames += 1
             if let payload = coder.encode(chunk) {
                 link.sendAudio(AudioFrame(codec: coder.id, seq: seq, payload: payload))
+                stats.sentFrames += 1
                 seq &+= 1
+            } else {
+                stats.encodeFailed += 1
             }
         }
     }
