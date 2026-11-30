@@ -36,6 +36,25 @@ class PortedRulesTest {
         assertEquals(HangUpGuard.Verdict.PASS, g.check("c2", false, 1))
     }
 
+    @Test fun guardMatchesAHungUpCallByNumberUnderANewId() {
+        val g = HangUpGuard(); g.hungUp("c1", "+989123456789", 0)
+        assertTrue(g.matchesHungUpNumber("09123456789"))   // the same line, in the other written form
+        assertTrue(g.matchesHungUpNumber("+98 912 345 6789"))
+        assertFalse(g.matchesHungUpNumber("09120000000"))
+        assertFalse(g.matchesHungUpNumber(""))
+        // The end the user wanted clears the number too: a later call from that number is a new call.
+        assertEquals(HangUpGuard.Verdict.PASS, g.check("c1", true, 100))
+        assertFalse(g.matchesHungUpNumber("09123456789"))
+    }
+
+    @Test fun guardForgetsCallsACallListNoLongerHas() {
+        val g = HangUpGuard(); g.hungUp("c1", "09123456789", 0); g.hungUp("c2", 0)
+        g.forgetExcept(setOf("c2"))
+        assertFalse("c1" in g)
+        assertFalse(g.matchesHungUpNumber("09123456789"))
+        assertTrue("c2" in g)
+    }
+
     // ------------------------------------------------------------------ link policy (PolLink's reconnect rules)
 
     @Test fun reconnectAtOnceThenBackOff() {

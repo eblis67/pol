@@ -142,6 +142,12 @@ class Hub(private val app: PolApp) : ConnectionListener {
         AudioOwner.showsPhoneScreen(app.prefs.getBoolean(PREF_CALL_SCREEN, true), audio.owner, helper.audioBlocked())
     private val radioPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
     private val endedSent = ConcurrentHashMap<String, Long>()
+
+    /** A dial a client asked for and the Android phone accepted, until the call it became is seen:
+     *  onCall logs the request ↔ call mapping once, so a problem report shows the two ids together
+     *  instead of a hang-up and a call that seem unrelated. */
+    private data class PendingDial(val client: String, val requestId: Int?, val atMs: Long)
+    @Volatile private var pendingDial: PendingDial? = null
     private val unreadPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
     /** The unread key last actually delivered to a client; null means never sent (an empty list's key is
      *  "", which must not look "already sent" - that was the stuck-at-412-unread bug). */
@@ -337,7 +343,7 @@ class Hub(private val app: PolApp) : ConnectionListener {
         LinkService.running?.peripheral?.setLinked(true)
         LinkLog.add("link up (${c.name}, ${c.transport.label}) from ${LinkLog.short(c.transport.address)}")
         refresh()
-        c.send(Message(T.CALL_LIST, JSONObject().put("calls", JSONArray(CallRegistry.list().map { callJson(it, c) }))))
+        c.send(callListMessage(c))
         // The control panel state (§5.4) goes out with the handshake, so a reconnected client shows the
         // switches as they are — and hears about a switch it flipped while away being already applied.
         c.send(Message(T.FEATURES_STATE, features.json()))
@@ -463,12 +469,15 @@ class Hub(private val app: PolApp) : ConnectionListener {
             T.CALL_ANSWER -> { audio.claim(c, m.b.optString("cid")); CallRegistry.answer(m.b.optString("cid")) }
             // "Move the call here": call audio switches to this client.
             T.CALL_TAKE -> audio.claim(c, m.b.optString("cid"))
-            // An end / reject is always answered with the current call list: if it worked, the call is
-            // gone from the list and the client stops asking; if it silently failed (unknown id), the
-            // client sees the call still live and its hang-up guard asks again. Without the answer, a
-            // failed end was invisible to both sides and the call stayed live.
-            T.CALL_REJECT -> { if (!CallRegistry.reject(m.b.optString("cid"))) Log.w(TAG, "reject from ${c.name}: no such call ${m.b.optString("cid")}"); bg { broadcastCalls() } }
-            T.CALL_END -> { if (!CallRegistry.end(m.b.optString("cid"))) Log.w(TAG, "end from ${c.name}: no such call ${m.b.optString("cid")}"); bg { broadcastCalls() } }
+            // An end / reject is always answered with the current call list, sent to the client that
+            // asked: if it worked, the call is gone from the list and the client stops asking; if it
+            // silently failed (unknown id), the client sees the call still live — under the id the
+            // Android phone knows it by — reconciles, and its hang-up guard asks again for that id.
+            // The broadcast alone was not that answer: it re-sends states, and sends nothing at all
+            // while the registry is momentarily empty, so a failed end stayed invisible to both
+            // sides and the call stayed live (2026-11-30).
+            T.CALL_REJECT -> { if (!CallRegistry.reject(m.b.optString("cid"))) Log.w(TAG, "reject from ${c.name}: no such call ${m.b.optString("cid")}"); bg { broadcastCalls() }; c.send(callListMessage(c)) }
+            T.CALL_END -> { if (!CallRegistry.end(m.b.optString("cid"))) Log.w(TAG, "end from ${c.name}: no such call ${m.b.optString("cid")}"); bg { broadcastCalls() }; c.send(callListMessage(c)) }
             T.CALL_HOLD -> CallRegistry.hold(m.b.optString("cid"), m.b.optBoolean("on"))
             T.CALL_MUTE -> if (c === audio.target) audio.uplinkMuted = m.b.optBoolean("on")
             T.CALL_DTMF -> m.b.optString("d").firstOrNull()?.let { CallRegistry.dtmf(m.b.optString("cid"), it) }
@@ -476,6 +485,8 @@ class Hub(private val app: PolApp) : ConnectionListener {
                 if (!dry(c)) audio.claim(c)
                 val sub = if (m.b.has("sub")) m.b.getInt("sub") else null
                 val err = CallRegistry.dial(app, m.b.optString("num"), sub, dry(c))
+                // Remember the request, so onCall can log which call it became (see pendingDial).
+                if (err == null && !dry(c)) pendingDial = PendingDial(c.name, m.id, SystemClock.elapsedRealtime())
                 c.send(Message(T.CALL_DIALED, JSONObject().put("ok", err == null).apply { err?.let { put("err", it) } }, re = m.id))
             }
             // Link tab switches on the iPhone: mobile data, Wi-Fi hotspot, Bluetooth tethering (via the helper)
@@ -987,6 +998,16 @@ class Hub(private val app: PolApp) : ConnectionListener {
         // Ownership first, so `elsewhere` is right in this very event (answer on another client → this one stops ringing).
         // Never let audio control hold up a ring: wait for the audio lock briefly, then announce the call anyway.
         if (!audio.updateOwner(300)) Log.w(TAG, "call ${info.cid}: audio lock busy, announcing without updating the owner")
+        // The call a client's dial became: one log line tying the request to the registry id, so a
+        // problem report shows the mapping directly (a hang-up is addressed to this id, never to the
+        // request — when the two seemed to disagree, this line is what was missing).
+        pendingDial?.let { p ->
+            if (info.dir == "out" && info.state in setOf("dialing", "connecting") &&
+                SystemClock.elapsedRealtime() - p.atMs < 30_000) {
+                Log.i(TAG, "outgoing call: dial request ${p.requestId} from ${p.client} ↔ call ${info.cid}")
+                pendingDial = null
+            }
+        }
         // Telecom reports the end several times (disconnecting, disconnected, removed): send it once.
         if (info.state == "ended") { if (endedSent.put(info.cid, SystemClock.elapsedRealtime()) != null) return }
         endedSent.entries.removeIf { SystemClock.elapsedRealtime() - it.value > 60_000 }
@@ -1012,6 +1033,11 @@ class Hub(private val app: PolApp) : ConnectionListener {
     private fun broadcastCalls() {
         for (info in CallRegistry.list()) for (c in callTargets(info.cid)) c.sendUrgent(Message(T.CALL_STATE, callJson(info, c)))
     }
+
+    /** The current call list as one client sees it: what a client reconciles its calls (and its
+     *  hang-up guard) from. Sent at link-up and as the answer to every end / reject. */
+    private fun callListMessage(c: Connection): Message =
+        Message(T.CALL_LIST, JSONObject().put("calls", JSONArray(CallRegistry.list().map { callJson(it, c) })))
 
     fun selftest(): JSONObject {
         val err = helper.ensureRunning()

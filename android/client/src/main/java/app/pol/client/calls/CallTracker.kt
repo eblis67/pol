@@ -93,6 +93,16 @@ class CallTracker(private val link: LinkPort, private val sink: CallSink, privat
                 return
             }
         }
+        if (!c.isEnded && c.cid !in hungUp && hungUp.matchesHungUpNumber(c.num) &&
+            (c.state == "active" || c.state == "ringing" || c.state == "holding")) {
+            // The same call under a new id (the Android phone's record of it was lost and re-created):
+            // the user's hang-up belongs to it. Guard it under this id, ask for its end, and never
+            // present it as a new call. (The iPhone's CallController has the same rule; the hub now
+            // also re-attaches such a call to its known id before announcing it.)
+            hungUp.hungUp(c.cid, c.num, now())
+            link.send(if (c.state == "ringing") T.CALL_REJECT else T.CALL_END, JSONObject().put("cid", c.cid))
+            return
+        }
         val prev = lastState[c.cid]
         if (c.isEnded) lastState.remove(c.cid) else lastState[c.cid] = c.state
 
@@ -218,6 +228,7 @@ class CallTracker(private val link: LinkPort, private val sink: CallSink, privat
     /** After a reconnect (call.list): end local calls the Android phone no longer has. */
     fun reconcile(list: List<Call>) {
         val live = list.filter { !it.isEnded }.map { it.cid }.toSet()
+        hungUp.forgetExcept(live)   // a hung-up call the Android phone no longer lists is over: stop re-asking
         remote.keys.retainAll(live)
         for ((cid, local) in locals.toMap()) if (cid !in live) {
             locals.remove(cid); cids.remove(local); lastState.remove(cid); info.remove(local)
@@ -284,7 +295,7 @@ class CallTracker(private val link: LinkPort, private val sink: CallSink, privat
         if (cid != null) {
             val ringing = lastState[cid] == "ringing"
             link.send(if (ringing) T.CALL_REJECT else T.CALL_END, JSONObject().put("cid", cid))
-            hungUp.hungUp(cid, now())
+            hungUp.hungUp(cid, info[local]?.num, now())
             locals.remove(cid); cids.remove(local); lastState.remove(cid); info.remove(local)
         } else if (pendingOutgoing == local) {
             pendingOutgoing = null

@@ -22,6 +22,7 @@ import app.pol.R
 import app.pol.PolApp
 import app.pol.core.CallInfo
 import app.pol.core.OldAndroid
+import app.pol.core.numberKey
 import app.pol.ui.CallActivity
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -32,6 +33,36 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 fun <C> chooseCall(cid: String, calls: Map<String, C>, ended: Set<String>): C? =
     calls[cid] ?: if (cid in ended) null else calls.values.singleOrNull()
+
+/** A line this process has tracked, as [reattachCid] sees it: its id, number and SIM account, whether a
+ *  call object is registered under it now, and when its last object was removed (0 while live). */
+data class LineMark(val cid: String, val num: String, val accountId: String?, val live: Boolean, val removedAtMs: Long)
+
+/** How long after a line's record vanished a re-discovered call on the same line is still that call. */
+const val REATTACH_WINDOW_MS = 120_000L
+
+/**
+ * The id a (re)discovered call should carry, or null when it is a genuinely new call that keeps its
+ * derived id. A telephony stack can lose a live call's record and re-create it a moment later with
+ * fresh details (seen on the owner's Realme: the record came back with a new creation time, claiming
+ * to be an incoming ringing call), so the derived id changes and every hang-up addressed to the first
+ * id misses the still-running call. When the number and the SIM account match a line this process
+ * already knows — still live under another object, this very id re-created after its removal, or lost
+ * within [REATTACH_WINDOW_MS] — the call keeps the known line's id: the clients keep talking about the
+ * same call, and it is announced as that call, never as a new one.
+ */
+fun reattachCid(derived: String, num: String, accountId: String?, lines: Collection<LineMark>, nowMs: Long): String? {
+    if (num.isEmpty()) return null
+    val same = lines.filter { it.num == num && it.accountId == accountId }
+    // Still registered under another object: the line never went away, only its record was swapped.
+    same.firstOrNull { it.live && it.cid != derived }?.let { return it.cid }
+    // This very id, re-created after its record was removed: the same Telecom record, so the same call.
+    same.firstOrNull { !it.live && it.cid == derived }?.let { return it.cid }
+    // Lost a moment ago and already back, under fresh details (a new derived id): the most recently
+    // lost matching line wins when several match.
+    return same.filter { !it.live && it.removedAtMs > 0 && nowMs - it.removedAtMs <= REATTACH_WINDOW_MS }
+        .maxByOrNull { it.removedAtMs }?.cid
+}
 
 /** Tracks live calls (from our InCallService) and executes call actions coming from the iPhone. */
 object CallRegistry {
@@ -45,16 +76,36 @@ object CallRegistry {
 
     fun addListener(l: (CallInfo) -> Unit) { listeners.add(l) }
 
-    /** The id of a call, derived from the call itself — its line, the moment Telecom created it and
-     *  its SIM account — never from the Call object. When the in-call service re-delivers the same
-     *  call as a new object after a rebind (the app was frozen, then restarted), the id comes out the
-     *  same, so a hang-up the client sends for it still finds the call. A random id per object lost
-     *  exactly those hang-ups, silently, and the call stayed live on this phone. */
-    fun cidOf(c: Call): String = ids.getOrPut(c) {
-        val d = c.details
+    /** The id a call record derives from its own details — its line, the moment Telecom created it
+     *  and its SIM account. Pure: registers nothing. */
+    private fun deriveCid(d: Call.Details): String {
         val raw = "${d.handle?.schemeSpecificPart.orEmpty()}|${d.creationTimeMillis}|${d.accountHandle?.id.orEmpty()}"
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
-        digest.take(4).joinToString("") { "%02x".format(it.toInt() and 0xFF) }.also { calls[it] = c }
+        return digest.take(4).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+    }
+
+    /** The id of a call, derived from the call itself (see [deriveCid]) — never from the Call object.
+     *  When the in-call service re-delivers the same call as a new object after a rebind (the app was
+     *  frozen, then restarted), the id comes out the same, so a hang-up the client sends for it still
+     *  finds the call. A random id per object lost exactly those hang-ups, silently, and the call
+     *  stayed live on this phone. A record the stack re-created with fresh details derives a different
+     *  id; [added] reconciles those back to the line's known id (see [reattachCid]). */
+    fun cidOf(c: Call): String = ids.getOrPut(c) { deriveCid(c.details).also { calls[it] = c } }
+
+    private fun numOf(c: Call): String = c.details.handle?.schemeSpecificPart.orEmpty()
+
+    /** A line this process has tracked: what a re-discovered call is reconciled against in [added]
+     *  before anything about it is announced. Kept for [REATTACH_WINDOW_MS] after the removal. */
+    private class KnownLine(val cid: String, val num: String, val accountId: String?) {
+        @Volatile var removedAtMs: Long = 0
+    }
+    private val knownLines = ConcurrentHashMap<String, KnownLine>()
+
+    private fun rememberLine(c: Call, cid: String) {
+        knownLines[cid] = KnownLine(cid, numOf(c), c.details.accountHandle?.id)
+        // Lines lost long ago can no longer be re-attached to; forget them.
+        val cutoff = System.currentTimeMillis() - REATTACH_WINDOW_MS
+        knownLines.values.removeIf { it.removedAtMs > 0 && it.removedAtMs < cutoff && !calls.containsKey(it.cid) }
     }
 
     /** Live calls only: a disconnected call whose removal callback never ran (the system froze the
@@ -91,6 +142,34 @@ object CallRegistry {
         calls.values.filter { old -> old !== c && old.stateCompat() == Call.STATE_DISCONNECTED &&
             old.details.handle?.toString() == uri && old.details.accountHandle == c.details.accountHandle }
             .forEach { removed(it) }
+        // Reconcile before anything is announced: a call whose line this process already knows (its
+        // Telecom record was lost and re-created, or swapped for a new object) keeps the line's id, so
+        // the clients hear about the same call continuing — never a fresh "new incoming" announcement
+        // for a call that was already up, and a hang-up addressed to the known id finds it.
+        val derived = deriveCid(c.details)
+        val marks = knownLines.values.map { LineMark(it.cid, it.num, it.accountId, calls.containsKey(it.cid), it.removedAtMs) }
+        val attach = reattachCid(derived, numOf(c), c.details.accountHandle?.id, marks, System.currentTimeMillis())
+        if (attach != null) {
+            val prev = calls[attach]
+            if (prev !== c) {
+                // Hand the id over silently, like the same-id swap below: the old object (if any) is
+                // unregistered without an "ended" — the call is not over — and its ids entry is gone,
+                // so a late removal for it cannot evict this object or end the call.
+                ids[c] = attach
+                calls[attach] = c
+                if (prev != null) {
+                    prev.unregisterCallback(callback)
+                    ids.remove(prev)
+                    firstOutgoing.remove(prev)
+                }
+            }
+            endedIds.remove(attach)
+            knownLines[attach]?.removedAtMs = 0
+            if (attach != derived) Log.i(TAG, "call $attach: its line came back as a new Telecom record (derived $derived); re-attached under the known id")
+            c.registerCallback(callback)
+            publish(c)
+            return
+        }
         val cid = cidOf(c)
         val prev = calls[cid]
         if (prev != null && prev !== c) {
@@ -101,6 +180,7 @@ object CallRegistry {
             ids.remove(prev)
             firstOutgoing.remove(prev)
         }
+        rememberLine(c, cid)
         c.registerCallback(callback)
         publish(c)
     }
@@ -110,6 +190,9 @@ object CallRegistry {
         // Calls never registered (blocked callers, other apps' VoIP calls) end without telling anyone.
         val cid = ids.remove(c) ?: run { firstOutgoing.remove(c); return }
         if (calls[cid] === c) calls.remove(cid)
+        // The line stays known for a while: if its record was lost while the call is still up and the
+        // stack re-creates it, added() re-attaches it to this id (see reattachCid).
+        knownLines[cid]?.removedAtMs = System.currentTimeMillis()
         endedIds.add(cid)
         listeners.forEach { it(info(c, cid).copy(state = "ended")) }
         firstOutgoing.remove(c)
@@ -159,7 +242,22 @@ object CallRegistry {
         // that moment) must not block the one-call fallback below — the client asking does not know
         // its id, and with the zombie counted there are "two" calls, so nothing would be ended.
         calls.values.filter { it.stateCompat() == Call.STATE_DISCONNECTED }.forEach { removed(it) }
-        return chooseCall(cid, calls, endedIds)?.also { if (calls[cid] == null) Log.w(TAG, "call $cid unknown, using the only call") }
+        val chosen = chooseCall(cid, calls, endedIds)
+        if (chosen != null) {
+            if (calls[cid] == null) Log.w(TAG, "call $cid unknown, using the only call")
+            return chosen
+        }
+        // The id belongs to a call that ended here, so chooseCall will not fall back — a late end
+        // must never hit a different call. But when the only live call is on the SAME line (same
+        // number), it is that call: its record was the one that was lost and re-created, under an id
+        // the re-attach in added() could not match (its details came back in another form). The
+        // client's end means this call; a live call on any other line is never touched.
+        val line = knownLines[cid] ?: return null
+        val only = calls.values.singleOrNull() ?: return null
+        val key = numberKey(line.num)
+        if (key.isEmpty() || numberKey(numOf(only)) != key) return null
+        Log.w(TAG, "call $cid ended here, but the only live call is on the same line; ending it")
+        return only
     }
 
     /** Reject a ringing call; a call that is no longer ringing is ended instead (the client's view was late). */

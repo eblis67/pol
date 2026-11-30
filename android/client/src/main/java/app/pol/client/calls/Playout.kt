@@ -1,5 +1,6 @@
 package app.pol.client.calls
 
+import app.pol.core.numberKey
 import java.util.Locale
 
 /**
@@ -280,17 +281,41 @@ class PlayoutBuffer(rate: Int, val hiPercentile: Double = 0.998) {
 class HangUpGuard {
     enum class Verdict { PASS, DROP, DROP_AND_RESEND }
     private val hungUp = HashMap<String, Long>()
+    private val numbers = HashMap<String, String>()   // cid → numberKey of its number
 
     fun hungUp(cid: String, at: Long = System.currentTimeMillis()) { hungUp[cid] = at }
-    fun reset() = hungUp.clear()
+    /** As [hungUp], remembering the call's number: a live call that comes back under a new id with the
+     *  same number is the same call (see CallTracker.handle). */
+    fun hungUp(cid: String, number: String?, at: Long = System.currentTimeMillis()) {
+        hungUp[cid] = at
+        if (number != null) numbers[cid] = numberKey(number)
+    }
+    fun reset() { hungUp.clear(); numbers.clear() }
     operator fun contains(cid: String) = cid in hungUp
+
+    /** Forget every guarded call except the ones still reported live (a call list arrived without
+     *  the others: they are over on the Android phone too, so there is nothing left to re-ask for). */
+    fun forgetExcept(live: Set<String>) {
+        hungUp.keys.retainAll(live)
+        numbers.keys.retainAll(live)
+    }
+
+    /** A live call whose number matches a call the user already hung up, under a different id (the
+     *  Android phone's record of the call was re-created and it came back renamed): the hang-up
+     *  belongs to it too. */
+    fun matchesHungUpNumber(number: String): Boolean {
+        val key = numberKey(number)
+        return key.isNotEmpty() && numbers.values.contains(key)
+    }
 
     fun check(cid: String, ended: Boolean, now: Long = System.currentTimeMillis()): Verdict {
         val t = hungUp[cid] ?: return Verdict.PASS             // any other call, including every new one
-        if (ended) { hungUp.remove(cid); return Verdict.PASS }   // the end we wanted: let it close what is left
+        if (ended) { forget(cid); return Verdict.PASS }   // the end we wanted: let it close what is left
         val age = now - t
-        if (age > 30_000) { hungUp.remove(cid); return Verdict.DROP }   // give up asking; never resurrect it
+        if (age > 30_000) { forget(cid); return Verdict.DROP }   // give up asking; never resurrect it
         if (age > 2_000) { hungUp[cid] = now; return Verdict.DROP_AND_RESEND }
         return Verdict.DROP
     }
+
+    private fun forget(cid: String) { hungUp.remove(cid); numbers.remove(cid) }
 }

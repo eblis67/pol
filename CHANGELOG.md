@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 1.0.4 — 2026-11-30
+
+- **Fix: hanging up on the iPhone did not end the call on the Android phone.**
+  The Android phone's telephony stack can lose a live call's record and
+  re-create it a moment later with fresh details; the still-running call then
+  had a new id on the Android phone, every hang-up from the iPhone was
+  addressed to the old id and missed ("no such call" in the log), and the
+  re-created call was even announced back to the iPhone as a new incoming
+  call. The Android phone now reconciles a re-discovered call with the line
+  it already knows before announcing it, so the call keeps its id; an end or
+  reject from a client is now always answered with the current call list;
+  and an end addressed to a call that ended here still reaches the one live
+  call on the same line. The Android client got the matching hang-up rules
+  (a hung-up call is recognised by its number under a new id, and a call list
+  settles its hang-up guard).
+
 ## 1.0.3 — 2026-11-30
 
 - **Control panel: Demo mode is the first switch now** (the owner's standing
