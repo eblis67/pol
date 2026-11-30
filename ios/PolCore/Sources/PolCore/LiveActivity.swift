@@ -75,6 +75,13 @@ public struct PhoneLiveState: Codable, Hashable, Equatable, Sendable {
         return s
     }
 
+    /// A copy featuring a different call (or none).
+    public func withCall(_ call: Call?) -> PhoneLiveState {
+        var s = self
+        s.call = call
+        return s
+    }
+
     /// The display state for one status from the Android phone. `callLabel` lets the app resolve the
     /// call's number to a contact name (its index lives app-side); `peerOffsetMs` is the link's clock
     /// sample (`PolLink.peerClockOffsetMs`), so the call's start lands on our clock.
@@ -147,9 +154,12 @@ public enum LiveActivityPolicy {
             return current == next ? .none : .update(next)
         }
         // Link down: one honest final state ("out of reach", last known facts), dismissed shortly
-        // after by the system; a fresh activity starts if the link returns.
+        // after by the system; a fresh activity starts if the link returns. The final state never
+        // carries a call: the link that carried it is down, so a call line would pose as live with
+        // nothing able to correct it (2026-11-30: a finished call stayed on the Lock Screen
+        // exactly this way, next to "Out of reach").
         guard let current, current.linked else { return .none }
-        return .end(final: current.withLinked(false), immediate: false)
+        return .end(final: current.withLinked(false).withCall(nil), immediate: false)
     }
 }
 

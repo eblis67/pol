@@ -143,6 +143,10 @@ struct PolApp: App {
                     let m = AppModel.shared
                     m.calls.checkCallKit()
                     m.requestSync()
+                    // Settle the Lock Screen activity against the model: an update missed while
+                    // the app was in the background (or killed) heals here, not whenever the
+                    // next status happens to arrive.
+                    m.refreshLiveActivity()
                     Microphone.askIfNeeded(paired: m.isPaired, foreground: true)
                     // Coming back to the app during a call opens the call screen, like the Phone app.
                     if let c = m.callScreen, c.state != "ended", c.state != "ringing" {

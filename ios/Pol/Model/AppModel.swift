@@ -1025,6 +1025,17 @@ final class AppModel {
                 for c in l.calls { updateCall(c) }
                 calls.reconcile(with: l.calls)
                 remoteCalls = calls.remote.values.sorted { $0.cid < $1.cid }
+                // The list is the Android phone's whole truth — the same rule `calls.reconcile`
+                // applies to CallKit: a call it no longer lists is over, even when its ended
+                // state never reached us (a lost message, a link flap at hang-up). Drop it from
+                // `activeCalls` too, or the Live Activity goes on featuring a finished call
+                // (2026-11-30), and settle the activity with the reconciled state.
+                let live = Set(l.calls.filter { !$0.isEnded }.map(\.cid))
+                if activeCalls.keys.contains(where: { !live.contains($0) }) {
+                    activeCalls = activeCalls.filter { live.contains($0.key) }
+                    extensionPort.inCall = !activeCalls.isEmpty
+                }
+                refreshLiveActivity()
             case MsgType.callDialed:
                 let r = try Control.body(OkResult.self, from: payload)
                 if !r.ok { calls.dialFailed(r.err ?? "") ; lastError = String(localized: "Call failed") + (r.err.map { ": \($0)" } ?? "") }

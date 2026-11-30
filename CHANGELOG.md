@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 1.0.5 — 2026-11-30
+
+- **Fix: the Lock Screen Live Activity kept showing a finished call** —
+  after hanging up, the iPhone closed its own call screen, but the activity
+  could go on showing the call (and, after a link drop, showed it next to
+  "Out of reach"), and turning the Live Activity switch off did not remove
+  it. Three gaps, all closed: a call the Android phone no longer lists is
+  now dropped from the activity's state too when a call list arrives (the
+  list already settled CallKit; it settles the activity now as well), and
+  the app reconciles the activity whenever it comes to the front; the
+  "out of reach" final state no longer carries a call line; and the app
+  now keeps track of *every* activity it has running — each refresh adopts
+  the one a previous launch left behind and ends any duplicates, and the
+  switch-off and unpair paths end all of them, not just the one the
+  current launch started. A call line also expires on its own a few
+  minutes after the last update instead of posing as live.
+
 ## 1.0.4 — 2026-11-30
 
 - **Fix: hanging up on the iPhone did not end the call on the Android phone.**

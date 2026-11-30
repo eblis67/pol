@@ -175,6 +175,27 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertEqual(decide(connected: false, current: nil), .none)
     }
 
+    func testPolicyLinkDownFinalDropsTheCall() {
+        // The 2026-11-30 incident: the final "out of reach" state kept the finished call's line,
+        // so the Lock Screen showed "Calling…" next to "Out of reach" long after the call ended.
+        let call = CallInfo(cid: "c1", num: "+15550101", state: "dialing", dir: "out")
+        let withCall = PhoneLiveState.make(status: status(), deviceName: "A", linked: true, call: call)
+        XCTAssertNotNil(withCall.call)
+        let action = LiveActivityPolicy.decide(enabled: true, paired: true, demo: false,
+                                               connected: false, current: withCall, next: nil)
+        guard case .end(let final, let immediate) = action else {
+            return XCTFail("expected end, got \(action)")
+        }
+        XCTAssertFalse(immediate)
+        let f = try! XCTUnwrap(final)
+        XCTAssertFalse(f.linked)
+        XCTAssertNil(f.call)   // no call line outlives the link that carries it
+        // …but the last known phone facts stay.
+        XCTAssertEqual(f.battery, withCall.battery)
+        XCTAssertEqual(f.sims, withCall.sims)
+        XCTAssertEqual(f.device, withCall.device)
+    }
+
     func testPolicyEndsAtOnceWhenOffUnpairedOrDemo() {
         XCTAssertEqual(decide(enabled: false, current: state), .end(final: nil, immediate: true))
         XCTAssertEqual(decide(paired: false, current: state), .end(final: nil, immediate: true))

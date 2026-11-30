@@ -18,8 +18,8 @@ final class LiveActivityController {
         LiveActivityDriver.shared.refresh(from: model)
     }
 
-    /// End any running activity at once (the pairing changed: whatever is on the Lock Screen
-    /// belongs to the previous phone).
+    /// End every running activity at once (the pairing changed: whatever is on the Lock Screen
+    /// belongs to the previous phone — including any a previous process left behind).
     func endNow() {
         guard #available(iOS 16.1, *) else { return }
         LiveActivityDriver.shared.endNow()
@@ -36,7 +36,7 @@ private final class LiveActivityDriver {
     private var current: PhoneLiveState?
 
     func refresh(from model: AppModel) {
-        adoptIfNeeded()
+        reconcileActivities()
         let next: PhoneLiveState?
         if model.linkState.isConnected, !model.demoActive, let status = model.status {
             let call = PhoneLiveState.pickCall(from: Array(model.activeCalls.values))
@@ -61,25 +61,44 @@ private final class LiveActivityDriver {
         }
     }
 
+    /// End every live activity, tracked or not: the pairing changed, so whatever is on the Lock
+    /// Screen belongs to the previous phone. (Before 1.0.5 this ended only the instance this
+    /// process happened to track, and an activity left by a previous process survived unpairing —
+    /// and even the panel switch being turned off.)
     func endNow() {
-        guard activity != nil else { return }
-        end(final: nil, immediate: true)
+        let live = Self.liveActivities()
+        activity = nil
+        current = nil
+        for a in live {
+            Task { await end(a, final: nil, dismissalPolicy: .immediate) }
+        }
     }
 
-    /// A previous process may have left an activity running (iOS relaunches the app for Bluetooth
-    /// events): take it over instead of starting a second one. One that already ended is dropped.
-    private func adoptIfNeeded() {
-        if let activity {
-            if activity.activityState == .ended || activity.activityState == .dismissed {
-                self.activity = nil
-                current = nil
-            }
-            return
+    /// Every activity of ours that can still be updated (not ended, not dismissed).
+    private static func liveActivities() -> [Activity<PhoneActivityAttributes>] {
+        Activity<PhoneActivityAttributes>.activities
+            .filter { $0.activityState != .ended && $0.activityState != .dismissed }
+    }
+
+    /// One activity per paired phone. A previous process may have left one running (iOS
+    /// relaunches the app for Bluetooth events): adopt it instead of starting a second one. A
+    /// link flap can also have minted a fresh activity next to the previous one's final state:
+    /// any live activity beyond the adopted one is a leftover — end it at once, so the Lock
+    /// Screen never stacks a stale snapshot next to the live one. An adopted activity that has
+    /// since ended is dropped.
+    private func reconcileActivities() {
+        let live = Self.liveActivities()
+        if let activity, !live.contains(where: { $0.id == activity.id }) {
+            self.activity = nil
+            current = nil
         }
-        guard let existing = Activity<PhoneActivityAttributes>.activities
-            .first(where: { $0.activityState != .ended && $0.activityState != .dismissed }) else { return }
-        activity = existing
-        current = state(of: existing)
+        if activity == nil, let survivor = live.first {
+            activity = survivor
+            current = state(of: survivor)
+        }
+        for extra in live where extra.id != activity?.id {
+            Task { await end(extra, final: nil, dismissalPolicy: .immediate) }
+        }
     }
 
     private func start(_ state: PhoneLiveState) {
@@ -101,6 +120,13 @@ private final class LiveActivityDriver {
     }
 
     private func end(final: PhoneLiveState?, immediate: Bool) {
+        // Whatever else is live goes at once, with no final state: an end decision (the switch
+        // off, unpairing, the demo, the link down) must clear the Lock Screen, not leave a
+        // leftover activity next to this one's final state.
+        let others = Self.liveActivities().filter { $0.id != activity?.id }
+        for a in others {
+            Task { await end(a, final: nil, dismissalPolicy: .immediate) }
+        }
         guard let activity else { current = nil; return }
         self.activity = nil
         current = nil
@@ -110,9 +136,14 @@ private final class LiveActivityDriver {
 
     // MARK: ActivityKit, 16.1 and 16.2 shapes
 
-    /// An hour of silence marks the activity stale: if this app dies and the phone later dies too,
-    /// the Lock Screen must not show an old battery as fresh. Any real change refreshes it first.
-    private func staleDate() -> Date { Date().addingTimeInterval(60 * 60) }
+    /// Silence marks the activity stale: if this app dies and the phone later dies too, the Lock
+    /// Screen must not show old facts as fresh. An hour for the phone facts (they age slowly) —
+    /// but only five minutes while a call is featured: a call line that no update has confirmed
+    /// for five minutes is not trustworthy, and the widget drops it once stale (2026-11-30: a
+    /// finished call posed as "Calling…" for far longer). Any real change refreshes it first.
+    private func staleDate(for state: PhoneLiveState) -> Date {
+        Date().addingTimeInterval(state.call != nil ? 5 * 60 : 60 * 60)
+    }
 
     private func state(of activity: Activity<PhoneActivityAttributes>) -> PhoneLiveState {
         if #available(iOS 16.2, *) { return activity.content.state }
@@ -122,7 +153,7 @@ private final class LiveActivityDriver {
     private func request(_ state: PhoneLiveState) throws -> Activity<PhoneActivityAttributes> {
         if #available(iOS 16.2, *) {
             return try Activity.request(attributes: PhoneActivityAttributes(),
-                                        content: ActivityContent(state: state, staleDate: staleDate()),
+                                        content: ActivityContent(state: state, staleDate: staleDate(for: state)),
                                         pushType: nil)
         }
         return try Activity.request(attributes: PhoneActivityAttributes(), contentState: state, pushType: nil)
@@ -130,7 +161,7 @@ private final class LiveActivityDriver {
 
     private func update(_ activity: Activity<PhoneActivityAttributes>, with state: PhoneLiveState) async {
         if #available(iOS 16.2, *) {
-            await activity.update(ActivityContent(state: state, staleDate: staleDate()))
+            await activity.update(ActivityContent(state: state, staleDate: staleDate(for: state)))
         } else {
             await activity.update(using: state)
         }

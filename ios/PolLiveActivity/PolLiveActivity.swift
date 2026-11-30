@@ -17,7 +17,7 @@ struct PolLiveActivityBundle: WidgetBundle {
 struct PhoneLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PhoneActivityAttributes.self) { context in
-            LockScreenView(state: context.state)
+            LockScreenView(state: context.state, stale: context.isStale)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -30,7 +30,7 @@ struct PhoneLiveActivity: Widget {
                     BatteryView(state: context.state).font(.headline)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    ExpandedBottom(state: context.state)
+                    ExpandedBottom(state: context.state, stale: context.isStale)
                 }
             } compactLeading: {
                 HStack(spacing: 4) {
@@ -54,6 +54,10 @@ struct PhoneLiveActivity: Widget {
 
 private struct LockScreenView: View {
     let state: PhoneLiveState
+    /// Past the stale date the app has not confirmed this state for a while: the phone facts may
+    /// merely be old, but a call line must not pose as live — it is dropped (the app gives a
+    /// state featuring a call a stale date of minutes for exactly this).
+    let stale: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -78,7 +82,7 @@ private struct LockScreenView: View {
                     Text(sim.carrier).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
-            if let call = state.call {
+            if let call = state.call, !stale {
                 Divider()
                 CallLine(call: call)
             }
@@ -91,10 +95,12 @@ private struct LockScreenView: View {
 
 private struct ExpandedBottom: View {
     let state: PhoneLiveState
+    /// As on the Lock Screen: once stale, the call line is dropped, not shown as live.
+    let stale: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let call = state.call {
+            if let call = state.call, !stale {
                 CallLine(call: call)
             } else if !state.linked {
                 Text("Out of reach").font(.subheadline).foregroundStyle(.orange)

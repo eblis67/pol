@@ -69,15 +69,22 @@ contract between the app process and the extension process.
 `LiveActivityPolicy.decide(...)` is a pure function of (setting on?, paired?, demo?, connected?,
 current state, next state) → start / update / end / nothing, so the whole lifecycle is testable
 without ActivityKit. `LiveActivityController` (app target) feeds it from `AppModel` whenever its
-inputs change — link up/down, a new `status` from the phone, a call change, entering/leaving the
-demo, unpairing, the setting itself — and executes the answer, adopting an activity a previous
-process left running instead of starting a second one.
+inputs change — link up/down, a new `status` from the phone, a call change (a `call.list`
+reconciles the model's calls the way it already reconciled CallKit, and settles the activity),
+entering/leaving the demo, unpairing, the setting itself, and the app coming to the front — and
+executes the answer. Every refresh first enumerates the app's activities: it adopts the one a
+previous process left running instead of starting a second one, and ends any further live one at
+once (a link flap can mint a fresh activity next to the previous one's final state). The end
+paths — the setting switched off, unpairing, the demo — end *every* live activity, not just the
+instance this process happens to track.
 
 - **Start**: when the link comes up and the first status is in. Not before: an activity with no
   battery/SIM data yet would be an empty shell.
 - **Update**: only when the state actually changed (the policy compares; equal states are a no-op).
 - **End**: the setting switched off, unpairing, or entering the demo end it at once. Losing the link
-  ends it with one final update — `linked: false`, the last known battery and signal — that the
+  ends it with one final update — `linked: false`, the last known battery and signal, and no call
+  line (a call cannot outlive the link that carries it; a kept line once posed as a live call next
+  to "Out of reach" long after the call had ended) — that the
   system keeps on screen for five more minutes ("Out of reach" with the last facts, honestly stale)
   and then dismisses; if the link returns first, a fresh activity starts.
 
@@ -88,7 +95,9 @@ No polling is added. The Android phone already pushes `status` **only when somet
 rate the facts change — a battery percent every so often, signal when it moves — far inside
 ActivityKit's budget (the system throttles frequent Dynamic Island updates; the budget resets daily,
 and Pol's change-driven trickle never approaches it). The one-minute link watchdog is untouched
-and is *not* used as an update driver. Each start/update also sets a **stale date one hour out**: if
+and is *not* used as an update driver. Each start/update also sets a **stale date**: one hour out
+for the phone facts, but only **five minutes while a call is featured** — and once an activity is
+stale the widget drops the call line rather than show it as live. If
 the app is killed and the phone later dies silently, iOS marks the activity stale instead of showing
 an hour-old battery as fresh; the system's own 8-hour activity limit is the final backstop.
 
