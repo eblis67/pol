@@ -14,10 +14,18 @@ struct PolLiveActivityBundle: WidgetBundle {
     }
 }
 
+/// Whether the system has marked the activity stale. `ActivityViewContext.isStale` needs
+/// iOS 16.2 in an app extension and this extension still supports 16.1 — where no stale date
+/// exists either (it arrived with 16.2's `ActivityContent`), so "never stale" is honest there.
+private func activityIsStale(_ context: ActivityViewContext<PhoneActivityAttributes>) -> Bool {
+    if #available(iOS 16.2, *) { return context.isStale }
+    return false
+}
+
 struct PhoneLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PhoneActivityAttributes.self) { context in
-            LockScreenView(state: context.state, stale: context.isStale)
+            LockScreenView(state: context.state, stale: activityIsStale(context))
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -30,7 +38,7 @@ struct PhoneLiveActivity: Widget {
                     BatteryView(state: context.state).font(.headline)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    ExpandedBottom(state: context.state, stale: context.isStale)
+                    ExpandedBottom(state: context.state, stale: activityIsStale(context))
                 }
             } compactLeading: {
                 HStack(spacing: 4) {
