@@ -9,11 +9,17 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Telephony
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -21,9 +27,12 @@ import app.pol.CrashTrap
 import app.pol.PolApp
 import app.pol.R
 import app.pol.core.Sms
+import app.pol.data.ContactChoice
 import app.pol.data.SmsInbox
 import app.pol.data.SmsNotify
 import app.pol.data.SmsThread
+import app.pol.data.filterChoices
+import app.pol.data.normalizeRecipient
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
@@ -37,6 +46,10 @@ import java.util.Date
  * Opening a conversation marks it read in the provider; the provider change reaches the hub's
  * unread mirror through SmsRepo's observer, so the iPhone's badge clears just as if the text had
  * been read on the iPhone itself.
+ *
+ * A third mode composes a brand-new text («پیامک جدید» on the list, and where sms:/smsto: links
+ * land): a typed number or a contact pick, the message, and — on a two-SIM phone — the SIM to
+ * send from. Sending rides SmsRepo.send like every other text, then opens the conversation.
  */
 class SmsActivity : Activity() {
     private lateinit var app: PolApp
@@ -51,6 +64,15 @@ class SmsActivity : Activity() {
     private var replySub: Int? = null
     private val names = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var observer: ContentObserver? = null
+
+    // Compose mode state.
+    private var compose = false
+    private var prefillBody = ""
+    private var toInput: EditText? = null
+    private var chosenSub: Int? = null
+    private var pickerBox: LinearLayout? = null
+    private var pickerList: LinearLayout? = null
+    private var allChoices: List<ContactChoice>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,6 +90,7 @@ class SmsActivity : Activity() {
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         }
         root.addView(title)
+        if (!compose && threadId < 0) root.addView(newMessageButton())
         list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(16))
@@ -77,7 +100,13 @@ class SmsActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
         }
         root.addView(scroll)
-        if (threadId >= 0) root.addView(replyRow())
+        if (compose) {
+            title.text = getString(R.string.sms_new)
+            buildComposeForm()
+            root.addView(composeSendRow())
+        } else if (threadId >= 0) {
+            root.addView(replyRow())
+        }
         setContentView(root)
     }
 
@@ -85,8 +114,8 @@ class SmsActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         readExtras(intent)
-        // The reply row is built in onCreate; a notification tap into an already-open list needs
-        // the full screen rebuilt for the conversation it names.
+        // The screens are built in onCreate; a notification tap into an already-open list needs
+        // the full screen rebuilt for the conversation (or composer) the intent names.
         recreate()
     }
 
@@ -109,11 +138,19 @@ class SmsActivity : Activity() {
     private fun readExtras(i: Intent?) {
         threadId = i?.getLongExtra(EXTRA_THREAD, -1) ?: -1
         addr = i?.getStringExtra(EXTRA_ADDR) ?: ""
+        compose = i?.getBooleanExtra(EXTRA_COMPOSE, false) ?: false
+        if (compose) {
+            threadId = -1
+            addr = i?.getStringExtra(EXTRA_TO) ?: addr
+            prefillBody = i?.getStringExtra(EXTRA_BODY) ?: ""
+        }
     }
 
     // ------------------------------------------------------------------ rendering
 
     private fun render() {
+        // The composer is a form the owner is typing into; a provider change must not rebuild it.
+        if (compose) return
         try {
             if (threadId >= 0) renderThread() else renderList()
         } catch (t: Throwable) {
@@ -127,7 +164,7 @@ class SmsActivity : Activity() {
             val rows = inbox.threads()
             for (r in rows) nameOf(r.addr)
             main.post {
-                if (threadId >= 0 || isFinishing) return@post
+                if (threadId >= 0 || compose || isFinishing) return@post
                 list.removeAllViews()
                 if (rows.isEmpty()) {
                     list.addView(label(getString(R.string.sms_empty), R.color.muted, 15f))
@@ -277,6 +314,188 @@ class SmsActivity : Activity() {
         }.start()
     }
 
+    // ------------------------------------------------------------------ compose
+
+    private fun newMessageButton(): View = Button(this).apply {
+        text = getString(R.string.sms_new); isAllCaps = false; textSize = 15f
+        setTextColor(color(R.color.background))
+        background = GradientDrawable().apply { setColor(color(R.color.accent)); cornerRadius = dp(20).toFloat() }
+        layoutParams = LinearLayout.LayoutParams(-1, dp(46)).apply {
+            marginStart = dp(16); marginEnd = dp(16); bottomMargin = dp(4)
+        }
+        setOnClickListener {
+            startActivity(Intent(this@SmsActivity, SmsActivity::class.java).putExtra(EXTRA_COMPOSE, true))
+        }
+    }
+
+    private fun field(hintId: Int, phone: Boolean = false): EditText = EditText(this).apply {
+        hint = getString(hintId); textSize = 15f
+        setTextColor(color(R.color.text)); setHintTextColor(color(R.color.muted))
+        background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(16).toFloat() }
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        if (phone) inputType = InputType.TYPE_CLASS_PHONE
+    }
+
+    private fun buildComposeForm() {
+        val to = field(R.string.sms_to_hint, phone = true)
+        if (addr.isNotBlank()) to.setText(addr)
+        toInput = to
+        list.addView(to)
+        list.addView(Button(this).apply {
+            text = getString(R.string.sms_pick_contact); isAllCaps = false; textSize = 14f
+            setTextColor(color(R.color.text))
+            background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(16).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(10) }
+            setOnClickListener { togglePicker() }
+        })
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        pickerBox = box
+        list.addView(box)
+        buildSimPicker()
+    }
+
+    private fun togglePicker() {
+        val box = pickerBox ?: return
+        if (box.visibility == View.VISIBLE) { box.visibility = View.GONE; return }
+        box.visibility = View.VISIBLE
+        if (box.childCount > 0) return
+        val search = field(R.string.sms_search_hint)
+        box.addView(search)
+        val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pickerList = results
+        box.addView(results)
+        search.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) { renderPicker(s?.toString().orEmpty()) }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        val cached = allChoices
+        if (cached != null) {
+            renderPicker("")
+        } else Thread {
+            val loaded = runCatching {
+                app.contacts.all(withPhotos = false)
+                    .flatMap { c -> c.phones.map { p -> ContactChoice(c.name, p.n) } }
+            }.getOrDefault(emptyList())
+            allChoices = loaded
+            main.post { if (!isFinishing) renderPicker(search.text?.toString().orEmpty()) }
+        }.start()
+    }
+
+    private fun renderPicker(query: String) {
+        val results = pickerList ?: return
+        val choices = allChoices ?: return
+        results.removeAllViews()
+        for (c in filterChoices(choices, query).take(60)) {
+            results.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(16).toFloat() }
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
+                addView(TextView(this@SmsActivity).apply {
+                    text = c.name; textSize = 15f; setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(color(R.color.text)); textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                })
+                addView(TextView(this@SmsActivity).apply {
+                    text = c.number; textSize = 13f; setTextColor(color(R.color.muted))
+                    textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                })
+                setOnClickListener {
+                    toInput?.setText(c.number)
+                    pickerBox?.visibility = View.GONE
+                }
+            })
+        }
+    }
+
+    /**
+     * The SIM to send from, only when the phone has more than one: radio rows named the way the
+     * rest of Pol names SIMs (the owner's label while the labels feature is on, else the carrier
+     * name), starting from the phone's default SMS SIM — the same resolution SmsRepo.send falls
+     * back to when no SIM is chosen here.
+     */
+    private fun buildSimPicker() {
+        Thread {
+            val sims = runCatching { app.sims.sims() }.getOrDefault(emptyList())
+            if (sims.size < 2) return@Thread
+            val subs = sims.map { it.optInt("sub") }
+            val fallback = runCatching { app.sims.resolveSub(null, forSms = true) }.getOrNull()
+            main.post {
+                if (isFinishing || !compose) return@post
+                list.addView(label(getString(R.string.sms_send_from), R.color.muted, 13f))
+                val group = RadioGroup(this).apply {
+                    orientation = RadioGroup.VERTICAL; setPadding(0, dp(2), 0, dp(6))
+                }
+                sims.forEachIndexed { i, s ->
+                    val sub = s.optInt("sub")
+                    val name = s.optString("label").takeIf { it.isNotBlank() } ?: s.optString("name")
+                    group.addView(RadioButton(this).apply {
+                        id = View.generateViewId(); text = name; textSize = 15f; setTextColor(color(R.color.text))
+                        isChecked = sub == (fallback ?: subs.firstOrNull())
+                        if (isChecked) chosenSub = sub
+                        setOnClickListener { chosenSub = sub }
+                    })
+                    if (i == 0 && fallback == null) chosenSub = sub
+                }
+                list.addView(group)
+            }
+        }.start()
+    }
+
+    private fun composeSendRow(): View {
+        val row = replyRow()
+        // replyRow wires its button to sendReply(); the composer's button sends the new text.
+        val edit = input
+        if (prefillBody.isNotBlank()) edit?.setText(prefillBody)
+        val sendBtn = (row as LinearLayout).getChildAt(1) as Button
+        sendBtn.setOnClickListener { sendNew() }
+        return row
+    }
+
+    private fun sendNew() {
+        val to = normalizeRecipient(toInput?.text?.toString().orEmpty())
+        if (to.isEmpty()) {
+            Toast.makeText(this, R.string.sms_need_number, Toast.LENGTH_LONG).show()
+            return
+        }
+        val body = input?.text?.toString()?.trim().orEmpty()
+        if (body.isEmpty()) {
+            Toast.makeText(this, R.string.sms_need_body, Toast.LENGTH_LONG).show()
+            return
+        }
+        val sub = chosenSub
+        Thread {
+            val err = app.sms.send(to, body, sub, 0)
+            main.post {
+                if (err != null) {
+                    Toast.makeText(this, R.string.sms_send_failed, Toast.LENGTH_LONG).show()
+                } else {
+                    openThread(to)
+                }
+            }
+        }.start()
+    }
+
+    /** After a successful send, land in the conversation it belongs to. */
+    private fun openThread(to: String) {
+        Thread {
+            val tid = runCatching { Telephony.Threads.getOrCreateThreadId(this, to) }.getOrDefault(-1L)
+            main.post {
+                if (isFinishing) return@post
+                if (tid >= 0) {
+                    // singleTop: this lands in onNewIntent, which rebuilds this screen as the
+                    // conversation — so no finish() here (it would close what just opened).
+                    startActivity(Intent(this, SmsActivity::class.java)
+                        .putExtra(EXTRA_THREAD, tid).putExtra(EXTRA_ADDR, to))
+                } else {
+                    finish()
+                }
+            }
+        }.start()
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private fun nameOf(number: String): String? {
@@ -311,5 +530,8 @@ class SmsActivity : Activity() {
     companion object {
         const val EXTRA_THREAD = "sms_thread"
         const val EXTRA_ADDR = "sms_addr"
+        const val EXTRA_COMPOSE = "sms_compose"
+        const val EXTRA_TO = "sms_to"
+        const val EXTRA_BODY = "sms_body"
     }
 }

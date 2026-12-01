@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 1.1.5 — 2026-12-01
+
+- **New: start a brand-new text from Pol's inbox on the Android phone** — the conversation
+  list gains a «پیامک جدید» button opening a composer: type the number (Persian digits and
+  separators are fine) or pick it from the contacts with a name/number search, write the
+  message, and — on a two-SIM phone — choose which SIM sends it, starting from the phone's
+  default SMS SIM and named the way the SIM-labels feature names them. The text is sent
+  through the same path as every other text (and stored, as the SMS app's own sends are),
+  then the conversation it belongs to opens. sms:/smsto: links from other apps now land in
+  this composer too, prefilled, instead of the main screen. Hub app only.
+
 ## 1.1.4 — 2026-12-01
 
 - **Fix: loading the phone's existing texts "from zero" stormed notifications and froze

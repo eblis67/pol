@@ -20,6 +20,13 @@
     <string name="sms_send">فرستادن</string>
     <string name="sms_send_failed">پیام فرستاده نشد.</string>
     <string name="sms_yesterday">دیروز</string>
+    <string name="sms_new">پیامک جدید</string>
+    <string name="sms_to_hint">شمارهٔ تلفن</string>
+    <string name="sms_pick_contact">انتخاب از مخاطب‌ها</string>
+    <string name="sms_search_hint">جست‌وجوی نام یا شماره</string>
+    <string name="sms_need_number">اول شمارهٔ تلفن را بنویس.</string>
+    <string name="sms_need_body">اول متن پیام را بنویس.</string>
+    <string name="sms_send_from">ارسال از:</string>
     <string name="step_sms">برنامهٔ پیش‌فرض پیامک</string>
     <string name="help_sms">«تنظیم» را بزنید و پُل را برنامهٔ پیش‌فرض پیامک کنید تا پیامک‌ها را خودش بگیرد و نگه دارد و خوانده‌شدن روی هر دو گوشی یکی بماند.</string>
     <string name="section_files">فایل‌ها</string>
