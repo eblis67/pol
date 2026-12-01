@@ -11,6 +11,7 @@
     <string name="section_sms">Text messages</string>
     <string name="sms_role_hint">If Pol becomes the default SMS app, it receives and stores incoming texts itself and shows their notifications on this phone. Read state then matches exactly on both phones, and no other messaging app is needed. Your texts stay on this phone, as always.</string>
     <string name="sms_role_action">Make Pol the SMS app</string>
+    <string name="sms_role_failed">The system screen didn\'t open — try from the phone\'s Settings</string>
     <string name="step_sms">Default SMS app</string>
     <string name="help_sms">Tap Set and choose Pol as the default SMS app, so Pol itself receives and stores texts and read marks match on both phones.</string>
     <string name="section_files">Files</string>

@@ -28,9 +28,26 @@ import app.pol.ui.MainActivity
  * the 1.0.x behaviour exactly as it was — the Messages app stores and notifies, Pol reads and bridges.
  */
 object SmsRole {
+    /** Prefs keys for the last role request, kept so the problem report can show what happened. */
+    const val PREF_ATTEMPT_AT = "sms_role_attempt_at"
+    const val PREF_ATTEMPT_AVAILABLE = "sms_role_attempt_available"
+    const val PREF_ATTEMPT_RESULT = "sms_role_attempt_result"
+
     /** Whether Pol currently holds the default SMS role. */
     fun isDefault(ctx: Context): Boolean =
         Telephony.Sms.getDefaultSmsPackage(ctx) == ctx.packageName
+
+    /** RoleManager's view: whether the SMS role exists on this phone (Android 10+); null before that or on error. */
+    fun roleAvailable(ctx: Context): Boolean? =
+        if (Build.VERSION.SDK_INT >= 29)
+            runCatching { ctx.getSystemService(RoleManager::class.java).isRoleAvailable(RoleManager.ROLE_SMS) }.getOrNull()
+        else null
+
+    /** RoleManager's view: whether Pol holds the SMS role (Android 10+); null before that or on error. */
+    fun roleHeld(ctx: Context): Boolean? =
+        if (Build.VERSION.SDK_INT >= 29)
+            runCatching { ctx.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_SMS) }.getOrNull()
+        else null
 
     /** The system's own ask: the role dialog from Android 10, the change-default screen before it. */
     fun requestIntent(ctx: Context): Intent =

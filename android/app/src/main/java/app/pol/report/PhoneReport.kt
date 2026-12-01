@@ -17,6 +17,7 @@ import app.pol.PolApp
 import app.pol.adb.Adb
 import app.pol.audio.DiagStore
 import app.pol.core.ProblemReport
+import app.pol.data.SmsRole
 import app.pol.core.ReportScrubber
 import app.pol.helper.CallAudio
 import app.pol.link.LinkLog
@@ -47,6 +48,7 @@ object PhoneReport {
 
         device(r, app, props)
         setup(r, app, helperErr)
+        smsRole(r, app)
         link(r, app, net)
         telephony(r, app)
         audio(r, app)
@@ -108,6 +110,24 @@ object PhoneReport {
         s.kv("Helper", if (app.hub.helper.connected) "running" else "not running (${helperErr ?: "–"})")
         if (h != null) s.kv("Helper details", "version ${h.optInt("version")}, uid ${h.optInt("uid")}, sdk ${h.optInt("sdk")}, from this install ${!app.hub.helper.isStale}")
         s.kv("Link service", if (LinkService.running != null) "running" else "not running")
+    }
+
+    /** The SMS role in detail: what Telephony says, what RoleManager says, and the last ask's fate. */
+    private fun smsRole(r: ProblemReport, app: PolApp) {
+        val s = r.section("SMS role")
+        s.kv("Pol is the default SMS app", SmsRole.isDefault(app))
+        val raw = runCatching { android.provider.Telephony.Sms.getDefaultSmsPackage(app) }
+        s.kv("Default SMS package (raw)", raw.getOrElse { "threw ${it.javaClass.name}: ${it.message}" })
+        s.kv("ROLE_SMS available", SmsRole.roleAvailable(app)?.toString() ?: "n/a (before Android 10 or error)")
+        s.kv("ROLE_SMS held by Pol", SmsRole.roleHeld(app)?.toString() ?: "n/a (before Android 10 or error)")
+        val at = app.prefs.getLong(SmsRole.PREF_ATTEMPT_AT, 0L)
+        if (at == 0L) {
+            s.kv("Last role request", "never")
+        } else {
+            val result = if (app.prefs.contains(SmsRole.PREF_ATTEMPT_RESULT))
+                "resultCode ${app.prefs.getInt(SmsRole.PREF_ATTEMPT_RESULT, 0)}" else "no result recorded"
+            s.kv("Last role request", "${ProblemReport.created(at)} · role available was ${app.prefs.getBoolean(SmsRole.PREF_ATTEMPT_AVAILABLE, false)} · $result")
+        }
     }
 
     @SuppressLint("MissingPermission")

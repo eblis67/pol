@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 1.1.1 — 2026-12-01
+
+- **Fix: the "Make Pol the SMS app" button did nothing** — the manifest declaration of the
+  respond-via-message service was missing the `SEND_RESPOND_VIA_MESSAGE` permission attribute,
+  so Pol did not qualify for the SMS role and Android's role screen closed itself instantly
+  without showing anything (the dialer role, fully declared, worked on the same phone). The
+  attribute is in place now, so the system's ask appears as it should. The ask is also no
+  longer silent when something goes wrong: the attempt and its result are logged, a message
+  is shown if the system screen cannot open, and the problem report gains an "SMS role"
+  section (Telephony's answer, RoleManager's answer, and the last request's fate). Hub app
+  only; nothing else changes.
+
 ## 1.1.0 — 2026-12-01
 
 - **Pol can now be the Android phone's default SMS app** — a banner on the hub's home screen (and a

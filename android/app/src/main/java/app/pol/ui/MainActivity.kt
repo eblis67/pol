@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -481,9 +482,23 @@ class MainActivity : Activity() {
             .setNegativeButton(android.R.string.cancel, null).show()
     }
 
-    /** Asks for the SMS role (the banner card and the Setup step share this). */
+    /** Asks for the SMS role (the banner card and the Setup step share this). The attempt and its
+     *  outcome are logged and kept in prefs for the problem report — a failed ask must never be silent. */
     private fun askSmsRole() {
-        runCatching { startActivityForResult(SmsRole.requestIntent(this), 3) }
+        val at = System.currentTimeMillis()
+        val available = SmsRole.roleAvailable(this)
+        Log.i("Pol", "sms role request: at=$at available=$available")
+        app.prefs.edit()
+            .putLong(SmsRole.PREF_ATTEMPT_AT, at)
+            .putBoolean(SmsRole.PREF_ATTEMPT_AVAILABLE, available == true)
+            .remove(SmsRole.PREF_ATTEMPT_RESULT)
+            .apply()
+        try {
+            startActivityForResult(SmsRole.requestIntent(this), REQ_SMS_ROLE)
+        } catch (t: Throwable) {
+            Log.w("Pol", "sms role request failed to open", t)
+            Toast.makeText(this, R.string.sms_role_failed, Toast.LENGTH_LONG).show()
+        }
     }
 
     /** Asks for the dialer role (the Setup card and the setup guide share this). */
@@ -719,6 +734,11 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_SMS_ROLE) {
+            Log.i("Pol", "sms role request result: resultCode=$resultCode isDefault=${SmsRole.isDefault(this)}")
+            app.prefs.edit().putInt(SmsRole.PREF_ATTEMPT_RESULT, resultCode).apply()
+            return
+        }
         if (requestCode != REQ_PICK_FILES || resultCode != RESULT_OK || data == null) return
         val uris = ArrayList<android.net.Uri>()
         data.clipData?.let { clip -> for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let(uris::add) }
@@ -771,6 +791,7 @@ class MainActivity : Activity() {
         private const val PREF_WIZARD_OFFERED = "wizard_offered"
         private const val PREF_WIZARD_DONE = "wizard_done"
         const val REQ_PICK_FILES = 7
+        const val REQ_SMS_ROLE = 3
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
