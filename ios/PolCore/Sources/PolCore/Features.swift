@@ -18,11 +18,21 @@ public enum Feature {
     public static let demo = "demo"
     /// The call-audio catalogue layer: named methods, picks, the speaker/mic fallback, test feedback.
     public static let callAudio = "callAudio"
+    /// One-time codes in incoming texts: one-tap copy of the code (1.1).
+    public static let otpCopy = "otpCopy"
+    /// Owner-chosen names for the SIMs, shown wherever a SIM is named (1.1).
+    public static let simLabels = "simLabels"
+    /// The link health view on the Android phone (1.1).
+    public static let linkHealth = "linkHealth"
+    /// Day-6 reminder that this free-signed install expires the next day (1.1).
+    public static let renewal = "renewal"
 
     /// Every switch the panel knows, in panel order.
-    public static let all = [demo, internet, ussd, find, ringer, files, liveActivity, callAudio]
+    public static let all = [demo, internet, ussd, find, ringer, files, liveActivity, callAudio,
+                             otpCopy, simLabels, linkHealth, renewal]
     /// The switches whose feature exists in this build; the panels show only these.
-    public static let available: Set<String> = [internet, ussd, find, ringer, files, demo, liveActivity, callAudio]
+    public static let available: Set<String> = [internet, ussd, find, ringer, files, demo, liveActivity, callAudio,
+                                                otpCopy, simLabels, linkHealth, renewal]
 }
 
 /// One side's copy of the panel state: a value per feature id (absent = off) plus a revision that grows

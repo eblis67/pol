@@ -1,6 +1,7 @@
 package app.pol.link
 
 import app.pol.core.LinkPolicy
+import app.pol.core.LinkDrops
 import app.pol.core.ext.FilesExtension
 import app.pol.ext.FilesFeature
 import android.os.SystemClock
@@ -29,6 +30,7 @@ import app.pol.ext.phoneExtensions
 import app.pol.core.idRanges
 import app.pol.core.paginate
 import app.pol.data.ContactsRepo
+import app.pol.data.SmsNotify
 import app.pol.data.SmsParts
 import app.pol.data.Ussd
 import app.pol.data.UssdCode
@@ -96,6 +98,8 @@ class Hub(private val app: PolApp) : ConnectionListener {
         // File transfer off: the extension is switched off in the registry — not announced, its types
         // refused, any open transfer stopped (registry setEnabled, §5.4).
         extensions.setEnabled(Ext.FILES, features.isOn(Feature.FILES))
+        // SIM labels ride in the status only while their switch is on (SimRepo.sims).
+        app.sims.labelsOn = features.isOn(Feature.SIM_LABELS)
         // The call-audio catalogue layer gates the speaker/mic fallback: a flip either way reconciles
         // a running call (handed to this phone, or bridged again).
         audioCtl.execute { audio.reconcile() }
@@ -251,7 +255,7 @@ class Hub(private val app: PolApp) : ConnectionListener {
             if (forwardable(s)) {
                 // As the phone's SMS app, the incoming-text notification on this phone is Pol's job
                 // (SmsNotify checks the role; while another app holds it, that app notifies instead).
-                if (s.box == 1) runCatching { app.pol.data.SmsNotify.incoming(app, s) }
+                if (s.box == 1) runCatching { SmsNotify.incoming(app, s) }
                 val ts = targets(real = !TestGuards.isTestNumber(s.addr))
                 if (ts.isEmpty()) {
                     // No client is connected to take it now and the live send is one-shot: hold the text
@@ -389,6 +393,7 @@ class Hub(private val app: PolApp) : ConnectionListener {
         extLinks.remove(c)?.let(extensions::linkDown)
         lastClientSeen = SystemClock.elapsedRealtime()
         if (conns.remove(c)) {
+            if (!c.transport.dry) noteLinkDrop()
             if (conns.none { it.isUp }) LinkService.running?.peripheral?.setLinked(false)
             // A reconnect replaces a link from the same address: its tuning belongs to the new link now.
             if (conns.none { it.transport.address == c.transport.address }) {
@@ -994,6 +999,32 @@ class Hub(private val app: PolApp) : ConnectionListener {
         c == null || !c.isUp -> LinkShown.DOWN
         c.rxAgeMs() < c.silentWakeMs -> LinkShown.CONNECTED
         else -> LinkShown.CHECKING
+    }
+
+    /** One established session ended (panel feature linkHealth): today's drop count and the last
+     *  drop's time, kept in prefs with the day they belong to — a new day starts the count at zero. */
+    private fun noteLinkDrop() {
+        val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+        val count = LinkDrops.afterDrop(
+            app.prefs.getString("link_drops_day", null), app.prefs.getInt("link_drops", 0), day)
+        app.prefs.edit().putString("link_drops_day", day).putInt("link_drops", count)
+            .putLong("link_last_drop", System.currentTimeMillis()).apply()
+        LinkLog.add("link session ended — drop $count today")
+    }
+
+    /** What the link health view shows: the same honest state as [linkShown], how long since the
+     *  client was last heard from (-1 while no session is up), today's drops and the last drop. */
+    fun linkHealth(): JSONObject {
+        val c = conn
+        val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+        return JSONObject()
+            .put("state", when (linkShown(c)) {
+                LinkShown.CONNECTED -> "connected"; LinkShown.CHECKING -> "checking"; LinkShown.DOWN -> "down"
+            })
+            .put("lastHeardSec", if (c != null && c.isUp) c.rxAgeMs() / 1000 else -1)
+            .put("dropsToday", LinkDrops.today(
+                app.prefs.getString("link_drops_day", null), app.prefs.getInt("link_drops", 0), day))
+            .put("lastDropMs", app.prefs.getLong("link_last_drop", 0))
     }
 
     /**

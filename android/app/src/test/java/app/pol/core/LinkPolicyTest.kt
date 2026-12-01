@@ -180,3 +180,20 @@ class LinkPolicyTest {
         assertTrue(p.want(high = false, nowMs = 73_000).send)
     }
 }
+
+class LinkDropsTest {
+    @Test fun sameDayCounts() {
+        assertEquals(3, LinkDrops.today("20261201", 3, "20261201"))
+        assertEquals(4, LinkDrops.afterDrop("20261201", 3, "20261201"))
+    }
+
+    @Test fun newDayStartsOver() {
+        assertEquals(0, LinkDrops.today("20261130", 7, "20261201"))
+        assertEquals(1, LinkDrops.afterDrop("20261130", 7, "20261201"))
+    }
+
+    @Test fun nothingStoredYet() {
+        assertEquals(0, LinkDrops.today(null, 0, "20261201"))
+        assertEquals(1, LinkDrops.afterDrop(null, 0, "20261201"))
+    }
+}

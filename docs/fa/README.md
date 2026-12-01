@@ -8,7 +8,7 @@ dir: rtl
 
 # راهنمای فارسی Pol (پل)
 
-[English install guide](../INSTALL.md) · [راهنمای تعاملی نصب](install.html) · [پرسش‌های رایج](faq.md)
+[English install guide](../INSTALL.md) · [راهنمای تعاملی نصب](install.html) · [پرسش‌های رایج](faq.md) · [🌉 راهنمای ساده و تعاملی پل](../guide/)
 
 ## پل چیست؟ (به زبان ساده)
 

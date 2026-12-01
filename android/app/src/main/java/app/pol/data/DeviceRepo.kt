@@ -237,12 +237,17 @@ class SimRepo(private val ctx: Context) {
         }
     }
 
+    /** Set by the hub from the panel: SIM labels are only sent to clients while the feature is on,
+     *  so switching it off anywhere returns every phone to the carriers' own names at once. */
+    @Volatile var labelsOn = false
+
     @SuppressLint("MissingPermission")
     fun sims(): List<JSONObject> = try {
         (sm.activeSubscriptionInfoList ?: emptyList()).map { info ->
             val t = tm.createForSubscriptionId(info.subscriptionId)
             JSONObject().put("slot", info.simSlotIndex).put("sub", info.subscriptionId)
                 .put("name", info.displayName?.toString() ?: "SIM ${info.simSlotIndex + 1}")
+                .apply { if (labelsOn) SimLabels.get(ctx, info.simSlotIndex)?.let { put("label", it) } }
                 .put("carrier", t.networkOperatorName?.takeIf { it.isNotBlank() } ?: info.carrierName?.toString() ?: "")
                 .apply { country(t)?.let { put("country", it) } }
                 .put("signal", live[info.subscriptionId]?.level ?: (if (Build.VERSION.SDK_INT >= 28) t.signalStrength?.level else null) ?: 0)

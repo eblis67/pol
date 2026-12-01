@@ -56,7 +56,7 @@ jobs:
 
   # The Swift reference needs DocC from Xcode's toolchain, so macOS.
   swift-reference:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
@@ -64,7 +64,7 @@ jobs:
         run: |
           swift package --allow-writing-to-directory swift-docs generate-documentation \
             --target PolCore --output-path swift-docs \
-            --transform-for-static-hosting --hosting-base-path tether/swift
+            --transform-for-static-hosting --hosting-base-path pol/swift
           # DocC names files after operators ("!=(_:_:).json"); artifacts may not contain ":", so pass a tarball.
           tar -czf swift-reference.tgz -C swift-docs .
       - uses: actions/upload-artifact@v7

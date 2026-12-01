@@ -54,11 +54,15 @@ data class Call(val cid: String, val num: String, val name: String?, val state: 
 
 /** One SIM of the Android phone, from `status`. */
 data class Sim(val slot: Int, val sub: Int, val name: String, val carrier: String, val signal: Int, val net: String?,
-               val service: String?, val roaming: Boolean) {
+               val service: String?, val roaming: Boolean, val label: String? = null) {
     val hasService get() = service == null || service == "in"
+    /** The name to show: the owner's label when the hub sent one (it only does while the panel's
+     *  SIM-names switch is on), else the carrier's name. */
+    val displayName get() = label?.takeIf { it.isNotEmpty() } ?: name
     companion object {
         fun of(o: JSONObject) = Sim(o.optInt("slot"), o.optInt("sub"), o.optString("name"), o.optString("carrier"),
-            o.optInt("signal"), o.optStringOrNull("net"), o.optStringOrNull("service"), o.optBoolean("roaming"))
+            o.optInt("signal"), o.optStringOrNull("net"), o.optStringOrNull("service"), o.optBoolean("roaming"),
+            o.optStringOrNull("label"))
     }
 }
 

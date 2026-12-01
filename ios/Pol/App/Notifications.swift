@@ -38,14 +38,16 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
 
     /// Shown as a communication notification, the way Messages does it: the sender's photo (or monogram)
     /// on the left, their name as the title, grouped per conversation.
-    func showSms(_ m: Sms, from name: String, photo: String? = nil, sim: String? = nil) {
+    /// [otp] is the panel's one-time-code switch: while it is off, a code in the text is just text —
+    /// no Copy button, no time-sensitive treatment (the caller passes the model's feature state).
+    func showSms(_ m: Sms, from name: String, photo: String? = nil, sim: String? = nil, otp: Bool = true) {
         let content = UNMutableNotificationContent()
         content.title = name
         if let sim { content.subtitle = sim }   // which SIM it came in on (two SIMs only)
         content.sound = .default
         content.threadIdentifier = "sms-\(m.thread)"
         content.userInfo = ["thread": m.thread, "addr": m.addr, "sub": m.sub ?? -1]
-        if let code = OTPExtractor.extract(m.body) {
+        if otp, let code = OTPExtractor.extract(m.body) {
             content.categoryIdentifier = Self.otpCategory
             content.userInfo["code"] = code
             content.interruptionLevel = .timeSensitive

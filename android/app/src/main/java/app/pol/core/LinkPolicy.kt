@@ -117,3 +117,18 @@ class PriorityPacer(private val minGapMs: Long = 35_000) {
 
     private fun sent(high: Boolean, nowMs: Long): Step { lastSent = high; lastAt = nowMs; return Step(send = true) }
 }
+
+/**
+ * The link health view's drop counter (panel feature linkHealth, 1.1): how many established sessions
+ * ended today. The count is stored with the day it belongs to (`yyyyMMdd`); a different day reads as
+ * zero and the next drop starts a fresh count — no timers, no midnight job.
+ */
+object LinkDrops {
+    /** Today's count from what was stored: the stored count only while its day is [today]. */
+    fun today(storedDay: String?, storedCount: Int, today: String): Int =
+        if (storedDay == today) storedCount else 0
+
+    /** The count to store after one more drop on [today]. */
+    fun afterDrop(storedDay: String?, storedCount: Int, today: String): Int =
+        today(storedDay, storedCount, today) + 1
+}

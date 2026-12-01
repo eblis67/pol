@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>راهنمای پل (Pol) — ساده و قدم‌به‌قدم</title>
+<meta name="description" content="راهنمای ساده و تعاملی پل: نصب روی اندروید و آیفون، جفت‌سازی، کلیدهای پنل، پیامک پیش‌فرض و عیب‌یابی. پل کاملاً آفلاین است؛ بدون حساب، بدون سرور.">
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#ffffff; --text:#1c2330; --muted:#5b6575; --line:#e2e6ec;
+    --accent:#0b6bcb; --accent-soft:#e7f1fc; --ok:#12805c; --warn:#b25e09; --danger:#b3261e;
+    --radius:14px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#12151b; --card:#1b202a; --text:#e8ecf2; --muted:#9aa5b5; --line:#2b323f;
+           --accent:#5ea9ef; --accent-soft:#1d2f45; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font-family:"Vazirmatn",Tahoma,"Segoe UI",system-ui,sans-serif;line-height:1.9;font-size:16px}
+  a{color:var(--accent)}
+  header.hero{background:linear-gradient(135deg,#0b6bcb,#084e8a);color:#fff;padding:34px 18px 26px;text-align:center}
+  header.hero h1{margin:0 0 6px;font-size:30px}
+  header.hero p{margin:0 auto;max-width:640px;opacity:.92}
+  .badge{display:inline-block;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);
+         border-radius:999px;padding:2px 12px;margin:4px 3px;font-size:13px}
+  nav.toc{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);
+          display:flex;gap:4px;overflow-x:auto;padding:8px 10px;scrollbar-width:none}
+  nav.toc a{white-space:nowrap;text-decoration:none;color:var(--muted);padding:5px 12px;border-radius:999px;font-size:14px}
+  nav.toc a.active{background:var(--accent-soft);color:var(--accent);font-weight:700}
+  main{max-width:820px;margin:0 auto;padding:18px 14px 60px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+          padding:20px 18px;margin:16px 0}
+  section h2{margin:0 0 8px;font-size:21px}
+  section h3{margin:18px 0 6px;font-size:17px}
+  .muted{color:var(--muted)}
+  .steps{list-style:none;margin:10px 0;padding:0;counter-reset:step}
+  .steps li{position:relative;padding:8px 44px 8px 10px;border-bottom:1px dashed var(--line)}
+  .steps li:last-child{border-bottom:none}
+  .steps li::before{counter-increment:step;content:counter(step);
+    position:absolute;right:6px;top:10px;width:28px;height:28px;border-radius:50%;
+    background:var(--accent);color:#fff;text-align:center;line-height:28px;font-size:14px;font-weight:700}
+  .steps li.done{opacity:.55}
+  .steps li.done::before{background:var(--ok);content:"✓";line-height:30px}
+  .steps label{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
+  .steps input[type=checkbox]{margin-top:9px;width:17px;height:17px;accent-color:var(--accent)}
+  .progress{height:8px;background:var(--line);border-radius:99px;overflow:hidden;margin:10px 0 2px}
+  .progress i{display:block;height:100%;width:0;background:var(--ok);transition:width .3s}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+  .tabs button{border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:999px;
+    padding:6px 16px;font:inherit;font-size:14px;cursor:pointer}
+  .tabs button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  .tabpage{display:none}.tabpage.on{display:block}
+  .switch{border:1px solid var(--line);border-radius:12px;margin:8px 0;overflow:hidden}
+  .switch summary{cursor:pointer;padding:11px 14px;font-weight:700;list-style:none;display:flex;justify-content:space-between;align-items:center}
+  .switch summary::-webkit-details-marker{display:none}
+  .switch .body{padding:0 14px 12px;color:var(--muted)}
+  .pill{font-size:12px;background:var(--accent-soft);color:var(--accent);border-radius:999px;padding:1px 10px;font-weight:400}
+  .note{border-radius:12px;padding:11px 14px;margin:10px 0;background:var(--accent-soft)}
+  .warnbox{border:1px solid var(--warn);border-radius:12px;padding:11px 14px;margin:10px 0}
+  .dangerbox{border:1px solid var(--danger);border-radius:12px;padding:11px 14px;margin:10px 0}
+  .copyrow{display:flex;gap:8px;align-items:center;background:var(--bg);border:1px solid var(--line);
+           border-radius:10px;padding:8px 12px;margin:8px 0;flex-wrap:wrap}
+  .copyrow code{font-family:inherit;font-size:15px}
+  .copyrow button{margin-inline-start:auto;border:1px solid var(--line);background:var(--card);color:var(--accent);
+    border-radius:8px;padding:4px 14px;font:inherit;font-size:13px;cursor:pointer}
+  details.faq{border-bottom:1px dashed var(--line);padding:6px 0}
+  details.faq summary{cursor:pointer;font-weight:700;padding:6px 0}
+  details.faq p{margin:4px 0 10px;color:var(--muted)}
+  .btn{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;border-radius:10px;
+       padding:9px 20px;margin:6px 3px;font-weight:700}
+  .btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+  footer{text-align:center;color:var(--muted);padding:26px 12px;font-size:14px}
+  #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(80px);background:#222;color:#fff;
+    padding:8px 22px;border-radius:999px;opacity:0;transition:.3s;z-index:9;font-size:14px}
+  #toast.show{transform:translateX(-50%);opacity:1}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <h1>🌉 پل (Pol)</h1>
+  <p>پل، گوشی اندرویدیِ سیم‌کارت‌دار شما را به آیفون یا یک گوشی اندرویدی دیگر وصل می‌کند:
+     تماس، پیامک، مخاطب‌ها و تاریخچه تماس، روی گوشی دوم هم می‌آید.</p>
+  <div>
+    <span class="badge">کاملاً آفلاین</span>
+    <span class="badge">بدون حساب و بدون سرور</span>
+    <span class="badge">ارتباط رمزنگاری‌شده با بلوتوث</span>
+    <span class="badge">نسخه ۱٫۱</span>
+  </div>
+</header>
+
+<nav class="toc" id="toc">
+  <a href="#what">پل چیست؟</a>
+  <a href="#install">نصب</a>
+  <a href="#pair">جفت‌سازی</a>
+  <a href="#sms">پیامک پیش‌فرض</a>
+  <a href="#panel">کلیدهای پنل</a>
+  <a href="#fix">عیب‌یابی</a>
+  <a href="#privacy">حریم خصوصی</a>
+</nav>
+
+<main>
+
+<section id="what">
+  <h2>پل چیست؟</h2>
+  <p>دو گوشی دارید: یکی اندرویدی که سیم‌کارت توی آن است، و یکی دیگر (آیفون یا اندروید) که دستتان است.
+     پل این دو را با <b>بلوتوث</b> به هم وصل می‌کند. از آن به بعد:</p>
+  <ul>
+    <li>تماس‌های سیم‌کارت روی گوشی دوم زنگ می‌خورد و همان‌جا جواب می‌دهید.</li>
+    <li>پیامک‌ها روی گوشی دوم می‌آید و از همان‌جا می‌فرستید.</li>
+    <li>مخاطب‌ها و تاریخچه تماس هر دو گوشی یکی می‌شود.</li>
+  </ul>
+  <div class="note">پل هیچ سروری ندارد و هیچ حسابی نمی‌خواهد. همه‌چیز فقط بین دو گوشی خودتان رد و بدل می‌شود و روی اینترنت نمی‌رود.</div>
+</section>
+
+<section id="install">
+  <h2>نصب</h2>
+  <p>اول فایل‌ها را از صفحه انتشار بگیرید:</p>
+  <p><a class="btn" href="https://github.com/eblis67/pol/releases/latest">صفحه دانلود آخرین نسخه</a></p>
+  <div class="tabs" role="tablist">
+    <button class="on" data-tab="t-hub">گوشی اندرویدی اصلی</button>
+    <button data-tab="t-client">گوشی اندرویدی دوم</button>
+    <button data-tab="t-iphone">آیفون</button>
+  </div>
+
+  <div class="tabpage on" id="t-hub">
+    <p class="muted">این همان گوشی‌ای است که سیم‌کارت داخلش است. فایل <b>Pol</b> (بدون Client) را نصب کنید. تیک‌های زیر را یکی‌یکی انجام دهید:</p>
+    <ol class="steps check">
+      <li><label><input type="checkbox"> فایل APK پل را باز کنید و نصب را بزنید.</label></li>
+      <li><label><input type="checkbox"> اگر گوشی گفت «برنامه پرخطر»، گزینه <b>«این بار نادیده گرفته شود»</b> را بزنید (پایین‌تر توضیح داده شده).</label></li>
+      <li><label><input type="checkbox"> پل را باز کنید و دسترسی‌هایی که می‌خواهد (تماس، پیامک، مخاطب، بلوتوث، اعلان) را قبول کنید.</label></li>
+      <li><label><input type="checkbox"> در تنظیمات باتری گوشی، برای پل گزینه «بدون محدودیت» را انتخاب کنید تا گوشی برنامه را نبندد.</label></li>
+    </ol>
+  </div>
+
+  <div class="tabpage" id="t-client">
+    <p class="muted">اگر گوشی دوم هم اندرویدی است، فایل <b>Pol-Client</b> را روی آن نصب کنید:</p>
+    <ol class="steps check">
+      <li><label><input type="checkbox"> فایل Pol-Client را نصب و باز کنید.</label></li>
+      <li><label><input type="checkbox"> دسترسی‌های خواسته‌شده را قبول کنید.</label></li>
+      <li><label><input type="checkbox"> از همین برنامه به گوشی اصلی وصل شوید (بخش جفت‌سازی).</label></li>
+    </ol>
+  </div>
+
+  <div class="tabpage" id="t-iphone">
+    <p class="muted">نسخه آیفون فایل IPA است و با کامپیوتر نصب می‌شود (مثلاً با برنامه iLoader):</p>
+    <ol class="steps check">
+      <li><label><input type="checkbox"> فایل IPA را با کامپیوتر روی آیفون نصب کنید.</label></li>
+      <li><label><input type="checkbox"> در آیفون به «تنظیمات ← عمومی ← مدیریت VPN و دستگاه» بروید و به سازنده برنامه اعتماد کنید (Trust).</label></li>
+      <li><label><input type="checkbox"> پل را باز کنید و به گوشی اندرویدی وصل شوید (بخش جفت‌سازی).</label></li>
+    </ol>
+    <div class="warnbox"><b>مهم — انقضای ۷ روزه:</b> چون نصب با حساب رایگان اپل انجام می‌شود، امضای برنامه فقط
+      <b>۷ روز</b> اعتبار دارد. روز هفتم برنامه دیگر باز نمی‌شود؛ کافی است دوباره با کامپیوتر همان نصب را تازه (Refresh) کنید.
+      در آیفون، داخل پل بخش «تمدید» نشان می‌دهد چند روز مانده. کلید «یادآور تمدید» در پنل هم روز ششم به شما یادآوری می‌کند.</div>
+  </div>
+  <div class="progress"><i id="installBar"></i></div>
+  <p class="muted" id="installPct">۰٪ از قدم‌های نصب انجام شده</p>
+</section>
+
+<section id="pair">
+  <h2>جفت‌سازی دو گوشی</h2>
+  <ol class="steps check">
+    <li><label><input type="checkbox"> بلوتوث هر دو گوشی روشن باشد و گوشی‌ها نزدیک هم باشند.</label></li>
+    <li><label><input type="checkbox"> در گوشی اندرویدی اصلی، پل را باز کنید تا کد QR نشان داده شود.</label></li>
+    <li><label><input type="checkbox"> در گوشی دوم، پل را باز کنید و کد QR را اسکن کنید (یا کد ۶ رقمی را دستی بزنید).</label></li>
+    <li><label><input type="checkbox"> صبر کنید تا وضعیت «وصل» شود. همین! از این به بعد خودشان به هم وصل می‌مانند.</label></li>
+  </ol>
+  <div class="note">جفت‌سازی فقط یک بار لازم است. اگر اتصال قطع شد، معمولاً باز کردن پل روی گوشی اندرویدی کافی است؛ دوباره جفت‌سازی نمی‌خواهد.</div>
+</section>
+
+<section id="sms">
+  <h2>پل، برنامه پیش‌فرض پیامک شود (تازه در ۱٫۱)</h2>
+  <p>از این نسخه، پل خودش می‌تواند برنامه اصلی پیامکِ گوشی اندرویدی باشد؛ یعنی دیگر لازم نیست برای پاک شدن
+     نشان «خوانده‌نشده» برنامه پیامک دیگری نصب کنید. پیامک‌ها مستقیم به پل می‌رسد، روی اندروید اعلان می‌آید و مثل قبل به آیفون هم می‌رسد.</p>
+  <ol class="steps check">
+    <li><label><input type="checkbox"> در پل (گوشی اندرویدی) روی نوار «برنامه پیامک» دکمه فعال‌کردن را بزنید — یا از راهنمای راه‌اندازی، قدم «پیامک».</label></li>
+    <li><label><input type="checkbox"> در پنجره‌ای که اندروید نشان می‌دهد، پل را به‌عنوان برنامه پیامک انتخاب کنید.</label></li>
+    <li><label><input type="checkbox"> یک پیامک آزمایشی بگیرید: باید هم در پل ذخیره شود، هم اعلانش بیاید، هم روی گوشی دوم برسد.</label></li>
+  </ol>
+  <p class="muted">اگر قبول نکنید، هیچ‌چیز خراب نمی‌شود و پل مثل نسخه قبل کار می‌کند.
+     هر وقت هم خواستید برگردید: تنظیمات اندروید ← برنامه‌ها ← برنامه‌های پیش‌فرض ← برنامه پیامک.</p>
+  <div class="copyrow"><code>تنظیمات ← برنامه‌ها ← برنامه‌های پیش‌فرض ← پیامک</code>
+    <button data-copy="تنظیمات ← برنامه‌ها ← برنامه‌های پیش‌فرض ← پیامک">کپی</button></div>
+</section>
+
+<section id="panel">
+  <h2>کلیدهای پنل کنترل</h2>
+  <p>هر امکان اضافه‌ای در پل یک کلید دارد و <b>همه از اول خاموش‌اند</b>. فقط هر کدام را که خواستید روشن کنید.
+     روی هر کلید بزنید تا توضیحش باز شود:</p>
+  <div id="switches"></div>
+</section>
+
+<section id="fix">
+  <h2>عیب‌یابی</h2>
+
+  <details class="faq"><summary>گوشی گفت «برنامه پرخطر»؛ چه کار کنم؟</summary>
+    <p>چون پل از فروشگاه نصب نشده، محافظ گوشی (مخصوصاً در گوشی‌های ریلمی) این هشدار را نشان می‌دهد.
+       گزینه <b>«این بار نادیده گرفته شود»</b> را بزنید. گزینه «اکنون رفع شود» را نزنید؛ آن یکی جلوی کار برنامه را می‌گیرد.</p></details>
+
+  <details class="faq"><summary>اتصال هی قطع می‌شود یا دیر وصل می‌شود (گوشی‌های ریلمی و شیائومی)</summary>
+    <p>این گوشی‌ها برای صرفه‌جویی باتری، برنامه‌ها را در پس‌زمینه می‌بندند. برای پل این سه کار را بکنید:</p>
+    <div class="copyrow"><code>تنظیمات ← باتری ← پل ← بدون محدودیت</code>
+      <button data-copy="تنظیمات ← باتری ← پل ← بدون محدودیت">کپی</button></div>
+    <p>۱) شروع خودکار (Autostart) پل را روشن کنید. ۲) مصرف باتری پل را «بدون محدودیت» بگذارید.
+       ۳) در فهرست برنامه‌های اخیر، پل را قفل کنید تا بسته نشود.</p></details>
+
+  <details class="faq"><summary>وضعیت اتصال را از کجا ببینم؟</summary>
+    <p>کلید «سلامت اتصال» را در پنل روشن کنید. بالای صفحه اصلی پل یک کارت نشان می‌دهد: وصل است یا در حال بررسی،
+       آخرین بار کی از گوشی دوم خبر رسیده، و امروز چند بار اتصال افتاده و آخرینش کی بوده.</p></details>
+
+  <details class="faq"><summary>آیفون می‌گوید برنامه تأیید نشده و باز نمی‌شود</summary>
+    <p>به «تنظیمات ← عمومی ← مدیریت VPN و دستگاه» بروید، روی نام سازنده بزنید و «اعتماد» (Trust) را انتخاب کنید.</p></details>
+
+  <details class="faq"><summary>پل روی آیفون دیگر باز نمی‌شود (بعد از چند روز)</summary>
+    <p>امضای رایگان ۷ روزه تمام شده است. با کامپیوتر دوباره نصب/تازه‌سازی کنید. برای اینکه غافلگیر نشوید،
+       کلید «یادآور تمدید» را در پنل آیفون روشن کنید تا روز ششم خبرتان کند.</p></details>
+
+  <details class="faq"><summary>پیامک کمی دیر می‌رسد</summary>
+    <p>وقتی دو گوشی خوابیده‌اند و اتصال بلوتوث در خواب است، بیدار شدن و وصل شدن دوباره ممکن است تا حدود یک دقیقه طول بکشد.
+       تماس ورودی اما فوری گوشی را بیدار می‌کند و زنگ می‌خورد. این بهای نداشتن سرور وسط راه است؛ پل عمداً هیچ سروری ندارد.</p></details>
+</section>
+
+<section id="privacy">
+  <h2>حریم خصوصی</h2>
+  <ul>
+    <li><b>کاملاً آفلاین:</b> پل برای کار کردن به اینترنت احتیاج ندارد و داده‌ای به هیچ جا نمی‌فرستد.</li>
+    <li><b>بدون حساب و بدون مجوز (لایسنس):</b> نه ثبت‌نامی هست، نه فعال‌سازی‌ای.</li>
+    <li><b>داده فقط روی گوشی‌های خودتان:</b> تماس، پیامک و مخاطب‌ها فقط بین دو گوشی شما، با بلوتوث رمزنگاری‌شده، رد و بدل می‌شود.</li>
+    <li><b>هر امکان یک کلید دارد</b> و خاموشِ پیش‌فرض است؛ هر وقت خواستید خاموشش کنید، همان لحظه متوقف می‌شود.</li>
+  </ul>
+  <p><a class="btn ghost" href="https://github.com/eblis67/pol">صفحه پروژه در گیت‌هاب</a>
+     <a class="btn ghost" href="../fa/">راهنمای کامل فارسی</a></p>
+</section>
+
+</main>
+
+<footer>پل (Pol) — پروژه‌ای شخصی و متن‌باز · راهنمای نسخه ۱٫۱</footer>
+<div id="toast">کپی شد</div>
+
+<script>
+var SWITCHES = [
+ ["🧪 حالت نمایشی (دمو)","اولین کلید پنل","وقتی روشن است، پل با تماس‌ها و پیامک‌های ساختگی پر می‌شود تا بدون سیم‌کارت واقعی همه‌چیز را امتحان کنید. برای تست و آموزش است؛ داده واقعی شما دست نمی‌خورد."],
+ ["🌐 اشتراک اینترنت","اینترنت گوشی اندرویدی برای گوشی دوم","اینترنت سیم‌کارت (دیتای موبایل) را از راه بلوتوث به گوشی دوم می‌رساند تا آن هم آنلاین شود."],
+ ["📟 کدهای دستوری (USSD)","کدهایی مثل *۱#","کدهای ستاره‌مربعی اپراتور (شارژ، مانده حساب و…) را از گوشی دوم بزنید و جوابش را همان‌جا ببینید."],
+ ["🔔 پیدا کردن گوشی","زنگ زدن به گوشی اندرویدی از گوشی دوم","اگر گوشی اندرویدی را جایی جا گذاشتید، از گوشی دوم زنگش بزنید تا صدایش دربیاید؛ حتی اگر بی‌صدا باشد."],
+ ["🔕 زنگ و بی‌صدا","کنترل صدای زنگ گوشی اندرویدی از راه دور","حالت زنگ/بی‌صدای گوشی اندرویدی را از گوشی دوم عوض کنید."],
+ ["📁 انتقال فایل","فرستادن فایل بین دو گوشی با بلوتوث","عکس و فایل را بین دو گوشی جابه‌جا کنید، بدون اینترنت و بدون کابل."],
+ ["📱 فعالیت زنده (Live Activity)","نمایش تماس روی صفحه قفل آیفون","تماس در حال انجام روی صفحه قفل و جزیره پویای آیفون نشان داده می‌شود."],
+ ["🎙 صدای تماس","راه دوم صدای تماس","اگر صدای تماس از راه معمول نیامد، این راه دوم را امتحان کنید؛ روی بعضی گوشی‌ها لازم می‌شود."],
+ ["🔢 کپی کد یکبارمصرف","تازه در ۱٫۱","وقتی پیامکِ کد تأیید (رمز یکبارمصرف) می‌آید، در آیفون یک دکمه «کپی کد» هم در اعلان و هم داخل گفت‌وگو می‌آید تا با یک لمس کد را کپی کنید."],
+ ["🏷 نام سیم‌کارت‌ها","تازه در ۱٫۱","برای هر سیم‌کارت خودتان یک اسم بگذارید (مثلاً «همراه اول» و «ایرانسل») تا همه‌جا — تاریخچه تماس، پیامک‌ها و صفحه تماس در هر دو گوشی — همان اسم دیده شود. اسم را در تنظیمات پلِ گوشی اندرویدی می‌نویسید."],
+ ["💚 سلامت اتصال","تازه در ۱٫۱","یک کارت بالای صفحه اصلی پل: اتصال وصل است یا در حال بررسی، آخرین خبر از گوشی دوم کی رسیده، و امروز چند بار اتصال افتاده. فقط نمایش است و چیزی را عوض نمی‌کند."],
+ ["⏰ یادآور تمدید","تازه در ۱٫۱ · فقط آیفون","چون نصب آیفون با حساب رایگان اپل هر ۷ روز یک بار باید با کامپیوتر تازه شود، این کلید روز ششم (یک روز مانده به پایان) با یک اعلان خبرتان می‌کند تا برنامه از کار نیفتد."]
+];
+var box = document.getElementById('switches');
+SWITCHES.forEach(function(s){
+  var d = document.createElement('details'); d.className = 'switch';
+  d.innerHTML = '<summary><span>' + s[0] + '</span><span class="pill">' + s[1] + '</span></summary><div class="body">' + s[2] + '</div>';
+  box.appendChild(d);
+});
+
+function toast(){ var t = document.getElementById('toast'); t.classList.add('show'); setTimeout(function(){ t.classList.remove('show'); }, 1400); }
+document.querySelectorAll('[data-copy]').forEach(function(b){
+  b.addEventListener('click', function(){
+    var text = b.getAttribute('data-copy');
+    if (navigator.clipboard) { navigator.clipboard.writeText(text).then(toast); } else { toast(); }
+  });
+});
+
+document.querySelectorAll('.tabs button').forEach(function(b){
+  b.addEventListener('click', function(){
+    document.querySelectorAll('.tabs button').forEach(function(x){ x.classList.remove('on'); });
+    document.querySelectorAll('.tabpage').forEach(function(x){ x.classList.remove('on'); });
+    b.classList.add('on');
+    document.getElementById(b.getAttribute('data-tab')).classList.add('on');
+  });
+});
+
+// Checklists with a little memory (this browser only).
+var boxes = Array.prototype.slice.call(document.querySelectorAll('.steps.check input[type=checkbox]'));
+function paint(){
+  boxes.forEach(function(b, i){
+    b.checked = localStorage.getItem('pol-guide-' + i) === '1';
+    b.closest('li').classList.toggle('done', b.checked);
+  });
+  var done = boxes.filter(function(b){ return b.checked; }).length;
+  var pct = boxes.length ? Math.round(done * 100 / boxes.length) : 0;
+  var fa = String(pct).replace(/\d/g, function(d){ return '۰۱۲۳۴۵۶۷۸۹'[+d]; });
+  document.getElementById('installBar').style.width = pct + '%';
+  document.getElementById('installPct').textContent = fa + '٪ از قدم‌های راه‌اندازی انجام شده';
+}
+boxes.forEach(function(b, i){
+  b.addEventListener('change', function(){ localStorage.setItem('pol-guide-' + i, b.checked ? '1' : '0'); paint(); });
+});
+paint();
+
+// Scroll-spy for the top bar.
+var links = Array.prototype.slice.call(document.querySelectorAll('nav.toc a'));
+var secs = links.map(function(a){ return document.querySelector(a.getAttribute('href')); });
+window.addEventListener('scroll', function(){
+  var y = window.scrollY + 120, cur = 0;
+  secs.forEach(function(s, i){ if (s && s.offsetTop <= y) cur = i; });
+  links.forEach(function(a, i){ a.classList.toggle('active', i === cur); });
+}, { passive: true });
+</script>
+</body>
+</html>

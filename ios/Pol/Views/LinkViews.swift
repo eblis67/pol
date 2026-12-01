@@ -85,7 +85,7 @@ struct LinkView: View {
                             LabeledContent {
                                 HStack(spacing: 6) { SimStatus(sim: sim, showName: false); Text(sim.carrier) }
                             } label: {
-                                Text("SIM \(sim.slot + 1) · \(sim.name)")
+                                Text("SIM \(sim.slot + 1) · \(sim.displayName)")
                             }
                         }
                         LabeledContent("Default phone app", value: s.dialer ? String(localized: "Pol") : String(localized: "Not set"))
@@ -96,7 +96,7 @@ struct LinkView: View {
                         if s.sims.count > 1, let current = model.net?.dataSub {
                             Picker(selection: Binding(get: { current }, set: { model.setDataSim($0) })) {
                                 ForEach(s.sims) { sim in
-                                    Text("SIM \(sim.slot + 1) · \(sim.name)").tag(sim.sub)
+                                    Text("SIM \(sim.slot + 1) · \(sim.displayName)").tag(sim.sub)
                                 }
                             } label: {
                                 Label {
@@ -126,7 +126,7 @@ struct LinkView: View {
                                 } label: {
                                     Label {
                                         HStack(spacing: 8) {
-                                            Text("Network · \(sim.name)")
+                                            Text("Network · \(sim.displayName)")
                                             if model.netPending == "rat\(sim.slot)" { ProgressView().controlSize(.small) }
                                         }
                                     } icon: { Image(systemName: "cellularbars") }
@@ -501,6 +501,10 @@ struct ControlPanelView: View {
         case Feature.demo: return "Demo"
         case Feature.liveActivity: return "Live Activity"
         case Feature.callAudio: return "Call-audio methods"
+        case Feature.otpCopy: return "One-time code copy"
+        case Feature.simLabels: return "SIM names"
+        case Feature.linkHealth: return "Link health"
+        case Feature.renewal: return "Renewal reminder"
         default: return "Ringer mode"
         }
     }
@@ -514,6 +518,10 @@ struct ControlPanelView: View {
         case Feature.demo: return "play.circle"
         case Feature.liveActivity: return "waveform"
         case Feature.callAudio: return "waveform.path.ecg"
+        case Feature.otpCopy: return "key"
+        case Feature.simLabels: return "simcard"
+        case Feature.linkHealth: return "heart.text.square"
+        case Feature.renewal: return "calendar.badge.clock"
         default: return "bell"
         }
     }
@@ -866,9 +874,16 @@ struct PhoneLinksSection: View {
 
 /// How long this build's signature still lasts (refreshed in the sideloading tool, or tools/reinstall-ios.sh for own builds).
 struct SigningSection: View {
+    @Environment(\.appModel) private var model
+
     var body: some View {
         if let expiry = Signing.expiry, let days = Signing.daysLeft {
             Section {
+                if days <= 1, model.features.isOn(Feature.renewal) {
+                    Label(days == 0 ? "Expires today — refresh from a computer now" : "Expires tomorrow — refresh from a computer today",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                }
                 LabeledContent("App expires") {
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(days == 0 ? String(localized: "Today") : String(localized: "in \(days) days"))
@@ -966,7 +981,7 @@ struct PhoneToolsSection: View {
                 }
                 if status.sims.count > 1 {
                     Picker("SIM", selection: Binding(get: { chosenSub ?? -1 }, set: { sub = $0 })) {
-                        ForEach(status.sims) { sim in Text("SIM \(sim.slot + 1) · \(sim.name)").tag(sim.sub) }
+                        ForEach(status.sims) { sim in Text("SIM \(sim.slot + 1) · \(sim.displayName)").tag(sim.sub) }
                     }
                 }
                 if model.ussdPending {

@@ -34,6 +34,8 @@ import app.pol.PolApp
 import app.pol.adb.Adb
 import app.pol.adb.ConnectOrder
 import app.pol.core.PairingCode
+import app.pol.data.SimLabels
+import app.pol.data.SmsRole
 import app.pol.helper.AudioMethods
 import app.pol.helper.CallAudio
 import app.pol.helper.LocalMutes
@@ -105,7 +107,9 @@ class MainActivity : Activity() {
         main.postDelayed({
             tickCount++
             // While Share VPN is on, re-render every ~15 s so its auto-off countdown stays honest.
-            if (qrUntil > 0 || (app.hub.share.sharing && tickCount % 15 == 0)) render()
+            // The link health card re-renders on the same rhythm, so its ages stay honest too.
+            if (qrUntil > 0 || (app.hub.share.sharing && tickCount % 15 == 0) ||
+                (app.hub.features.isOn(Feature.LINK_HEALTH) && tickCount % 15 == 0)) render()
             tick()
         }, 1000)
     }
@@ -200,7 +204,7 @@ class MainActivity : Activity() {
         // Pol as the phone's SMS app (Stage 2): while another app holds the role, say plainly what
         // taking it over means and offer the system's ask. Declining changes nothing — the card
         // simply stays here, and everything keeps working through the other app as before.
-        if (!app.pol.data.SmsRole.isDefault(this)) {
+        if (!SmsRole.isDefault(this)) {
             val smsCard = card(getString(R.string.section_sms))
             smsCard.addView(label(getString(R.string.sms_role_hint), R.color.text, 14f))
             smsCard.addView(button(getString(R.string.sms_role_action)) { askSmsRole() })
@@ -220,6 +224,10 @@ class MainActivity : Activity() {
                     Feature.DEMO -> R.string.feature_demo
                     Feature.LIVE_ACTIVITY -> R.string.feature_live
                     Feature.CALL_AUDIO -> R.string.feature_audio
+                    Feature.OTP_COPY -> R.string.feature_otp
+                    Feature.SIM_LABELS -> R.string.feature_simlabels
+                    Feature.LINK_HEALTH -> R.string.feature_linkhealth
+                    Feature.RENEWAL -> R.string.feature_renewal
                     else -> R.string.feature_ringer
                 })
                 textSize = 16f; setTextColor(color(R.color.text))
@@ -228,6 +236,12 @@ class MainActivity : Activity() {
                 setOnCheckedChangeListener { _, on -> Thread { app.hub.setFeature(id, on) }.start() }
             })
         }
+
+        // Link health card: not shown at all while the feature is off in the control panel.
+        if (app.hub.features.isOn(Feature.LINK_HEALTH)) renderLinkHealth()
+
+        // SIM names card: not shown at all while the feature is off in the control panel.
+        if (app.hub.features.isOn(Feature.SIM_LABELS)) renderSimLabels()
 
         // Share VPN setup card: part of internet sharing — not shown at all while that feature is off.
         if (app.hub.features.isOn(Feature.INTERNET)) renderShare()
@@ -249,7 +263,7 @@ class MainActivity : Activity() {
         })
         setup.addView(step(getString(R.string.step_n, 2, getString(R.string.step_dialer)), app.sims.isDialer(), getString(R.string.action_set),
             help = getString(R.string.help_dialer)) { askDialerRole() })
-        setup.addView(step(getString(R.string.step_n, 3, getString(R.string.step_sms)), app.pol.data.SmsRole.isDefault(this), getString(R.string.action_set),
+        setup.addView(step(getString(R.string.step_n, 3, getString(R.string.step_sms)), SmsRole.isDefault(this), getString(R.string.action_set),
             help = getString(R.string.help_sms)) { askSmsRole() })
         val pm = getSystemService(PowerManager::class.java)
         setup.addView(step(getString(R.string.step_n, 4, getString(R.string.step_battery)), pm.isIgnoringBatteryOptimizations(packageName), getString(R.string.action_set),
@@ -408,9 +422,68 @@ class MainActivity : Activity() {
         help.addView(button(getString(R.string.report_title)) { ReportUi.send(this) { PhoneReport.build(app) } })
     }
 
+    /** Link health (panel feature): the honest link state, the last-heard age and today's drops. */
+    private fun renderLinkHealth() {
+        val h = app.hub.linkHealth()
+        val health = card(getString(R.string.section_linkhealth))
+        val state = h.optString("state")
+        health.addView(label(when (state) {
+            "connected" -> getString(R.string.state_connected) + (app.hub.conn?.transport?.label?.let { " · $it" } ?: "")
+            "checking" -> getString(R.string.state_checking)
+            else -> getString(R.string.state_waiting)
+        }, when (state) { "connected" -> R.color.ok; "checking" -> R.color.warn; else -> R.color.muted }, 16f))
+        val heard = h.optLong("lastHeardSec", -1)
+        health.addView(label(getString(R.string.health_heard, when {
+            heard < 0 -> getString(R.string.health_no_session)
+            heard < 5 -> getString(R.string.health_now)
+            else -> getString(R.string.health_sec_ago, heard)
+        }), R.color.muted, 13f))
+        health.addView(label(getString(R.string.health_drops, h.optInt("dropsToday")), R.color.muted, 13f))
+        val lastDrop = h.optLong("lastDropMs", 0)
+        health.addView(label(getString(R.string.health_last_drop,
+            if (lastDrop > 0) java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(lastDrop))
+            else getString(R.string.health_never)), R.color.muted, 13f))
+    }
+
+    /** SIM names (panel feature): one row per SIM with the name the paired phones will show for it. */
+    private fun renderSimLabels() {
+        val labels = card(getString(R.string.section_simlabels))
+        labels.addView(label(getString(R.string.simlabels_hint), R.color.muted, 13f))
+        val sims = app.sims.sims()
+        if (sims.isEmpty()) {
+            labels.addView(label(getString(R.string.simlabels_none), R.color.muted, 13f))
+            return
+        }
+        for (sim in sims) {
+            val slot = sim.optInt("slot")
+            val current = sim.optString("label").takeIf { it.isNotBlank() }
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            r.addView(label(getString(R.string.sim_label_row, slot + 1, sim.optString("name"),
+                current ?: getString(R.string.sim_label_none)), R.color.text, 15f)
+                .apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+            r.addView(button(getString(R.string.action_edit), secondary = true) { editSimLabel(slot, current) })
+            labels.addView(r)
+        }
+    }
+
+    private fun editSimLabel(slot: Int, current: String?) {
+        val input = android.widget.EditText(this).apply {
+            setText(current ?: "")
+            setSingleLine(true)
+            hint = getString(R.string.sim_label_hint)
+        }
+        AlertDialog.Builder(this).setTitle(getString(R.string.sim_label_title, slot + 1)).setView(input)
+            .setPositiveButton(R.string.action_save) { _, _ ->
+                SimLabels.set(this, slot, input.text.toString())
+                Thread { app.hub.pushStatus() }.start()
+                render()
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
     /** Asks for the SMS role (the banner card and the Setup step share this). */
     private fun askSmsRole() {
-        runCatching { startActivityForResult(app.pol.data.SmsRole.requestIntent(this), 3) }
+        runCatching { startActivityForResult(SmsRole.requestIntent(this), 3) }
     }
 
     /** Asks for the dialer role (the Setup card and the setup guide share this). */

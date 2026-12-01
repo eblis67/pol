@@ -105,7 +105,7 @@ class TelecomBridge(private val app: ClientApp) : CallSink {
         val perSim = sims.size > 1 || had.any { it != PHONE_ID }
         val wanted: List<Pair<Int?, String>> = when {
             sims.isEmpty() && had.isNotEmpty() -> return   // SIMs not known (yet): leave the accounts as they are
-            perSim -> sims.map { it.sub to "$name · " + it.name.ifEmpty { app.getString(R.string.sim_n, it.slot + 1) } }
+            perSim -> sims.map { it.sub to "$name · " + it.displayName.ifEmpty { app.getString(R.string.sim_n, it.slot + 1) } }
             else -> listOf(null to name)
         }
         val key = wanted.joinToString("|") { "${it.first}:${it.second}" } + "/" + had.sorted().joinToString(",")

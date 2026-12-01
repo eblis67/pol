@@ -165,6 +165,10 @@
     <string name="feature_demo">حالت دمو</string>
     <string name="feature_live">فعالیت زنده</string>
     <string name="feature_audio">روش‌های صدای تماس</string>
+    <string name="feature_otp">کپی کد یکبارمصرف</string>
+    <string name="feature_simlabels">نام سیم‌کارت‌ها</string>
+    <string name="feature_linkhealth">سلامت اتصال</string>
+    <string name="feature_renewal">یادآور تمدید</string>
     <string name="tab_badge">%1$s، %2$d مورد جدید</string>
     <string name="tab_contacts">مخاطبین</string>
     <string name="tab_keypad">صفحه‌کلید</string>

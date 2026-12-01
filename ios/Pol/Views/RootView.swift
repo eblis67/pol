@@ -232,7 +232,7 @@ struct SimStatus: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            if showName { Text(sim.name).font(.caption2).lineLimit(1) }
+            if showName { Text(sim.displayName).font(.caption2).lineLimit(1) }
             if sim.hasService {
                 SignalBars(level: sim.signal)
                 if let n = sim.net { Text(n).font(.caption2.weight(.semibold)) }
@@ -299,7 +299,7 @@ struct SimPicker: View {
                     Button {
                         sub = sim.sub
                     } label: {
-                        Label("\(sim.name) · \(sim.carrier)", systemImage: sub == sim.sub ? "checkmark" : "simcard")
+                        Label("\(sim.displayName) · \(sim.carrier)", systemImage: sub == sim.sub ? "checkmark" : "simcard")
                     }
                 }
                 .onAppear { hideKeyboard() }   // the menu must not open under / over the keyboard
@@ -316,7 +316,7 @@ struct SimPicker: View {
 
     private var label: String {
         guard let sim = model.sims.first(where: { $0.sub == sub }) else { return String(localized: "SIM") }
-        return sim.name.isEmpty ? "SIM \(sim.slot + 1)" : sim.name
+        return sim.displayName.isEmpty ? "SIM \(sim.slot + 1)" : sim.displayName
     }
 }
 

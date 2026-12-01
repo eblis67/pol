@@ -10,6 +10,8 @@ Android phone, over an end-to-end encrypted Bluetooth link with no server and no
 
 **[راهنمای فارسی](fa/README.md)** · [پرسش‌های رایج](fa/faq.md)
 
+**[🌉 راهنمای ساده و تعاملی پل (فارسی)](guide/)** — قدم‌به‌قدم: نصب، جفت‌سازی، پیامک پیش‌فرض، کلیدهای پنل و عیب‌یابی.
+
 ## Use it
 
 - [Install guide](INSTALL.md): download, install the Android app, sideload the iPhone app (SideStore, AltStore,

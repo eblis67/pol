@@ -393,7 +393,7 @@ struct Bubble: View {
         let mine = !message.incoming
         // The shape is drawn in left-to-right coordinates; in right-to-left layouts the sides swap.
         let onRight = (direction == .leftToRight) == mine
-        let rich = RichTextCache.shared.entry(for: message, mine: mine)
+        let rich = RichTextCache.shared.entry(for: message, mine: mine, codes: model.features.isOn(Feature.otpCopy))
         VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
             HStack(spacing: 0) {
                 if mine { Spacer(minLength: 60) }
@@ -414,7 +414,8 @@ struct Bubble: View {
                 if !mine { Spacer(minLength: 60) }
             }
             // One-time code: a one-tap copy button under the bubble, as Messages does.
-            if message.incoming, let code = rich.parsed.code {
+            // Only while the panel's one-time-code switch is on.
+            if message.incoming, model.features.isOn(Feature.otpCopy), let code = rich.parsed.code {
                 Button { copy(code) } label: {
                     Label("Copy code \(code)", systemImage: "doc.on.doc")
                         .font(.caption.weight(.semibold))
@@ -460,7 +461,9 @@ struct Bubble: View {
         ForEach(Array(p.entities.enumerated()), id: \.offset) { _, e in
             switch e.kind {
             case .code(let c):
-                Button { copy(c) } label: { Label("Copy code \(c)", systemImage: "number") }
+                if model.features.isOn(Feature.otpCopy) {
+                    Button { copy(c) } label: { Label("Copy code \(c)", systemImage: "number") }
+                }
             case .link(let url):
                 Button { UIPasteboard.general.url = url } label: { Label("Copy link", systemImage: "link") }
                 ShareLink(item: url) { Label("Share link", systemImage: "square.and.arrow.up") }

@@ -14,17 +14,19 @@ final class RichTextCache {
     /// Internal schemes our bubbles handle themselves (see `RichTextAction`).
     static let codeScheme = "tether-code", phoneScheme = "tether-phone", addressScheme = "tether-address"
 
-    func entry(for m: Sms, mine: Bool) -> Entry {
-        let key = "\(m.id)|\(mine ? 1 : 0)|\(m.body.count)|\(m.body.hashValue)"
+    /// [codes] is the panel's one-time-code switch: while off, a code renders as ordinary text —
+    /// no highlight, no tap-to-copy (the parsed code stays in the entry; the views gate their buttons).
+    func entry(for m: Sms, mine: Bool, codes: Bool = true) -> Entry {
+        let key = "\(m.id)|\(mine ? 1 : 0)|\(codes ? 1 : 0)|\(m.body.count)|\(m.body.hashValue)"
         if let e = cache[key] { return e }
         if cache.count > 3000 { cache.removeAll(keepingCapacity: true) }
         let parsed = MessageText.parse(m.body)
-        let e = Entry(text: Self.render(parsed, mine: mine), parsed: parsed)
+        let e = Entry(text: Self.render(parsed, mine: mine, codes: codes), parsed: parsed)
         cache[key] = e
         return e
     }
 
-    static func render(_ p: ParsedMessage, mine: Bool) -> AttributedString {
+    static func render(_ p: ParsedMessage, mine: Bool, codes: Bool = true) -> AttributedString {
         var a = AttributedString(p.text)
         for s in p.styles {
             guard let r = Range(s.range, in: a) else { continue }
@@ -50,6 +52,7 @@ final class RichTextCache {
                 var c = URLComponents(); c.scheme = addressScheme; c.path = text
                 a[r].link = c.url
             case .code(let code):
+                guard codes else { continue }
                 a[r].link = URL(string: "\(codeScheme):\(code)")
                 a[r].inlinePresentationIntent = (a[r].inlinePresentationIntent ?? []).union(.stronglyEmphasized)
                 a[r].backgroundColor = mine ? Color.black.opacity(0.22) : Color("AccentColor").opacity(0.28)

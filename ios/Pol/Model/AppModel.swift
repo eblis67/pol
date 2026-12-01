@@ -276,6 +276,7 @@ final class AppModel {
     /// The demo switch drives the demo session the same way: on enters it, off leaves it.
     func applyFeatures() {
         extensions.setEnabled(Ext.files, features.isOn(Feature.files))
+        RenewalReminder.refresh(enabled: features.isOn(Feature.renewal))
         if features.isOn(Feature.demo) { if !isDemo { enterDemo() } }
         else if isDemo { exitDemo() }
         refreshLiveActivity()
@@ -366,7 +367,7 @@ final class AppModel {
     /// The SIM's own name ("Personal", "Work"), only when there are two SIMs (with one it says nothing).
     func simName(_ sub: Int?) -> String? {
         guard sims.count > 1, let sub, let sim = sims.first(where: { $0.sub == sub }) else { return nil }
-        return sim.name.isEmpty ? String(localized: "SIM \(sim.slot + 1)") : sim.name
+        return sim.displayName.isEmpty ? String(localized: "SIM \(sim.slot + 1)") : sim.displayName
     }
 
     /// "Mark all as read": every conversation at once. Live messages behave — their read marks
@@ -1138,7 +1139,8 @@ final class AppModel {
             // Only texts that are still unread and recent: a reconnect must not replay old or already-read ones.
             let recent = Int64(Date().addingTimeInterval(-6 * 3600).timeIntervalSince1970 * 1000)
             for m in fresh where m.incoming && !m.read && m.date > recent && !(appActive && openThread == m.thread) && !isMuted(m.thread) && !isBlocked(m.addr) {
-                Notifications.shared.showSms(m, from: displayName(m.addr), photo: photo(for: m.addr), sim: simName(m.sub))
+                Notifications.shared.showSms(m, from: displayName(m.addr), photo: photo(for: m.addr), sim: simName(m.sub),
+                                             otp: features.isOn(Feature.otpCopy))
             }
             Notifications.shared.updateBadge(unreadTotal + missedCount)
         }

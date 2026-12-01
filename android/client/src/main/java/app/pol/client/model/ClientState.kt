@@ -144,7 +144,7 @@ class ClientState(private val link: LinkPort, private val fx: Effects) {
         val all = sims
         if (all.size < 2 || sub == null) return null
         val s = all.firstOrNull { it.sub == sub } ?: return null
-        return s.name.ifEmpty { "SIM ${s.slot + 1}" }
+        return s.displayName.ifEmpty { "SIM ${s.slot + 1}" }
     }
 
     /** Missed calls newer than the last look at Recents (declined calls are not missed; blocked numbers never count). */

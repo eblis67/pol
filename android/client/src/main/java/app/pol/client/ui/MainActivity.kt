@@ -607,7 +607,7 @@ class MainActivity : Activity() {
         // One green call button, or one per SIM labelled with its name.
         keypadCalls.removeAllViews()
         val sims = app.state.sims
-        val targets = if (sims.size > 1) sims.map { it.name.ifEmpty { getString(R.string.sim_n, it.slot + 1) } to it.sub }
+        val targets = if (sims.size > 1) sims.map { it.displayName.ifEmpty { getString(R.string.sim_n, it.slot + 1) } to it.sub }
             else listOf(getString(R.string.call) to app.state.defaultSub)
         for ((label, sub) in targets) keypadCalls.addView(roundAction(R.drawable.ic_call, label, R.color.ok) {
             if (number.isEmpty()) return@roundAction
@@ -849,7 +849,7 @@ class MainActivity : Activity() {
         }
         for (sim in s.sims) {
             val bars = "▂▄▆█".take(sim.signal.coerceIn(0, 4)).padEnd(4, '·')
-            val line = listOfNotNull(sim.name.ifEmpty { getString(R.string.sim_n, sim.slot + 1) }, sim.carrier.takeIf { it.isNotEmpty() && it != sim.name },
+            val line = listOfNotNull(sim.displayName.ifEmpty { getString(R.string.sim_n, sim.slot + 1) }, sim.carrier.takeIf { it.isNotEmpty() && it != sim.name && it != sim.displayName },
                 if (sim.hasService) "$bars ${sim.net ?: ""}".trim() else getString(R.string.no_service), if (sim.roaming) "R" else null).joinToString(" · ")
             phone.addView(label(line, size = 14f))
         }
@@ -885,6 +885,10 @@ class MainActivity : Activity() {
                         Feature.DEMO -> R.string.feature_demo
                         Feature.LIVE_ACTIVITY -> R.string.feature_live
                         Feature.CALL_AUDIO -> R.string.feature_audio
+                        Feature.OTP_COPY -> R.string.feature_otp
+                        Feature.SIM_LABELS -> R.string.feature_simlabels
+                        Feature.LINK_HEALTH -> R.string.feature_linkhealth
+                        Feature.RENEWAL -> R.string.feature_renewal
                         else -> R.string.feature_ringer
                     })
                     textSize = 16f; setTextColor(col(R.color.text)); isChecked = s.features.isOn(id)
@@ -943,14 +947,14 @@ class MainActivity : Activity() {
                 // The data SIM: one choice per SIM, the chosen one filled.
                 sw.addView(label(getString(R.string.data_sim), size = 16f).apply { setPadding(0, dp(10), 0, 0) })
                 sw.addView(evenRow(*sims.map { sim ->
-                    button(sim.name.ifEmpty { getString(R.string.sim_n, sim.slot + 1) }, if (sim.sub == dataSub) Look.FILLED else Look.TONAL) {
+                    button(sim.displayName.ifEmpty { getString(R.string.sim_n, sim.slot + 1) }, if (sim.sub == dataSub) Look.FILLED else Look.TONAL) {
                         if (sim.sub != dataSub) s.setDataSim(sim.sub)
                     }.apply { isEnabled = s.netPending == null; isSelected = sim.sub == dataSub }
                 }.toTypedArray()))
             }
             for (sim in sims) {
                 val mode = net?.optJSONArray("rat")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optInt("slot") == sim.slot }?.optString("mode") }
-                sw.addView(row(label(getString(R.string.network_mode, sim.name.ifEmpty { getString(R.string.sim_n, sim.slot + 1) }), size = 16f).weight(),
+                sw.addView(row(label(getString(R.string.network_mode, sim.displayName.ifEmpty { getString(R.string.sim_n, sim.slot + 1) }), size = 16f).weight(),
                     button(mode ?: "–", Look.TONAL) {
                         val modes = arrayOf("5G", "4G", "3G", "2G")
                         AlertDialog.Builder(this).setItems(modes) { _, w -> s.setNetworkMode(sim.slot, modes[w]) }.show()

@@ -159,14 +159,20 @@ public struct SimInfo: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var roaming: Bool?
     /// The SIM's country, lowercase ISO 3166 ("ir"); national numbers are grouped by it. Older Android apps omit it.
     public var country: String?
+    /// The owner's own name for this SIM (panel feature `simLabels`). The Android phone only sends it
+    /// while that switch is on, so its presence here already means "show it".
+    public var label: String?
     public var id: Int { sub }
     public var hasService: Bool { service == nil || service == "in" }
+    /// The name to show for this SIM: the owner's label when there is one, else the carrier's name.
+    public var displayName: String { label?.isEmpty == false ? label! : name }
 
     public init(slot: Int, sub: Int, name: String, carrier: String, number: String? = nil, signal: Int = 0,
-                net: String? = nil, service: String? = nil, roaming: Bool? = nil, country: String? = nil) {
+                net: String? = nil, service: String? = nil, roaming: Bool? = nil, country: String? = nil,
+                label: String? = nil) {
         self.slot = slot; self.sub = sub; self.name = name; self.carrier = carrier
         self.number = number; self.signal = signal; self.net = net; self.service = service; self.roaming = roaming
-        self.country = country
+        self.country = country; self.label = label
     }
 }
 

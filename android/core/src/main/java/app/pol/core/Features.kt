@@ -33,12 +33,22 @@ object Feature {
     /** The call-audio catalogue layer: named methods, per-model memory, picks, the speaker/mic
      *  fallback and test feedback (docs/CALL-AUDIO.md). Off, call audio is exactly the base engine. */
     const val CALL_AUDIO = "callAudio"
+    /** One-time codes in incoming texts: the iPhone offers one-tap copy of the code (1.1). */
+    const val OTP_COPY = "otpCopy"
+    /** Owner-chosen names for the SIMs, shown wherever a SIM is named on both phones (1.1). */
+    const val SIM_LABELS = "simLabels"
+    /** The link health view on this phone: live state, last-heard age, today's drops (1.1). */
+    const val LINK_HEALTH = "linkHealth"
+    /** The iPhone's day-6 reminder that its free-signed install expires the next day (1.1). */
+    const val RENEWAL = "renewal"
 
     /** Every switch the panel knows, in panel order. */
-    val ALL = listOf(DEMO, INTERNET, USSD, FIND, RINGER, FILES, LIVE_ACTIVITY, CALL_AUDIO)
+    val ALL = listOf(DEMO, INTERNET, USSD, FIND, RINGER, FILES, LIVE_ACTIVITY, CALL_AUDIO,
+        OTP_COPY, SIM_LABELS, LINK_HEALTH, RENEWAL)
 
     /** The switches whose feature exists in this build; the panels show only these. */
-    val AVAILABLE = setOf(INTERNET, USSD, FIND, RINGER, FILES, DEMO, LIVE_ACTIVITY, CALL_AUDIO)
+    val AVAILABLE = setOf(INTERNET, USSD, FIND, RINGER, FILES, DEMO, LIVE_ACTIVITY, CALL_AUDIO,
+        OTP_COPY, SIM_LABELS, LINK_HEALTH, RENEWAL)
 }
 
 /**
