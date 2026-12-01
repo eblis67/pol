@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 1.1.2 — 2026-12-01
+
+- **Fix: Pol did not recognise that it already WAS the SMS app** — the "am I the default?"
+  check trusted only `Telephony.Sms.getDefaultSmsPackage()`, which returns null on the
+  owner's Realme (ColorOS, Android 15) even while Pol holds the SMS role: the system granted
+  the role (the 1.1.1 request completed with RESULT_OK and RoleManager reports the role
+  held), yet the home-screen banner stayed, the setup step never completed, incoming texts
+  got no Android notification from Pol, and texts sent from the iPhone were not stored as
+  sent. The check now asks RoleManager first (Android 10+) and falls back to the Telephony
+  package check only when RoleManager cannot answer. The problem report's Setup section now
+  shows both answers side by side. Hub app only; nothing else changes.
+
 ## 1.1.1 — 2026-12-01
 
 - **Fix: the "Make Pol the SMS app" button did nothing** — the manifest declaration of the

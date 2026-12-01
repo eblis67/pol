@@ -33,9 +33,14 @@ object SmsRole {
     const val PREF_ATTEMPT_AVAILABLE = "sms_role_attempt_available"
     const val PREF_ATTEMPT_RESULT = "sms_role_attempt_result"
 
-    /** Whether Pol currently holds the default SMS role. */
+    /**
+     * Whether Pol currently holds the default SMS role. RoleManager is asked first (Android 10+):
+     * some phones' Telephony answer is broken — on the owner's Realme, getDefaultSmsPackage()
+     * returns null even while Pol holds the role — so the legacy package check is only the
+     * fallback for when RoleManager cannot answer, and the only check before Android 10.
+     */
     fun isDefault(ctx: Context): Boolean =
-        Telephony.Sms.getDefaultSmsPackage(ctx) == ctx.packageName
+        roleHeld(ctx) ?: (Telephony.Sms.getDefaultSmsPackage(ctx) == ctx.packageName)
 
     /** RoleManager's view: whether the SMS role exists on this phone (Android 10+); null before that or on error. */
     fun roleAvailable(ctx: Context): Boolean? =
