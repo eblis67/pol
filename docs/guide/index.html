@@ -6,6 +6,12 @@
 <title>راهنمای پل (Pol) — ساده و قدم‌به‌قدم</title>
 <meta name="description" content="راهنمای ساده و تعاملی پل: نصب روی اندروید و آیفون، جفت‌سازی، کلیدهای پنل، پیامک پیش‌فرض و عیب‌یابی. پل کاملاً آفلاین است؛ بدون حساب، بدون سرور.">
 <style>
+  /* Bundled fonts (SIL OFL 1.1 — license texts in assets/): DM Sans renders Latin,
+     Vazirmatn renders Persian, per-character fallback. Same setup as the EZcall guide. */
+  @font-face{font-family:"DM Sans";src:url("assets/dm-sans.woff2") format("woff2");
+             font-weight:100 1000;font-style:normal;font-display:swap}
+  @font-face{font-family:Vazirmatn;src:url("assets/vazirmatn.ttf") format("truetype");
+             font-weight:100 900;font-style:normal;font-display:swap}
   :root{
     --bg:#f6f7f9; --card:#ffffff; --text:#1c2330; --muted:#5b6575; --line:#e2e6ec;
     --accent:#0b6bcb; --accent-soft:#e7f1fc; --ok:#12805c; --warn:#b25e09; --danger:#b3261e;
@@ -17,7 +23,7 @@
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--text);
-       font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Segoe UI",Inter,Vazirmatn,Tahoma,sans-serif;line-height:1.9;font-size:16px}
+       font-family:"DM Sans",Vazirmatn,-apple-system,BlinkMacSystemFont,Tahoma,sans-serif;line-height:1.9;font-size:16px}
   a{color:var(--accent)}
   header.hero{background:linear-gradient(135deg,#0b6bcb,#084e8a);color:#fff;padding:34px 18px 26px;text-align:center}
   header.hero h1{margin:0 0 6px;font-size:30px}
