@@ -119,6 +119,9 @@ jobs:
           for p in iOS:iphoneos tvOS:appletvos watchOS:watchos visionOS:xros; do
             name=${p%%:*}; sdk=${p##*:}
             if ! xcodebuild -showsdks | grep -q -- "-sdk $sdk"; then echo "$name: SDK not installed, skipped"; continue; fi
+            # The Intel image lists the visionOS SDK but has no destination for it; skip platforms
+            # this runner cannot target instead of failing the job on xcodebuild's destination error.
+            if ! xcodebuild -scheme Pol -showdestinations 2>/dev/null | grep -q "platform:$name"; then echo "$name: no destination on this runner, skipped"; continue; fi
             xcodebuild -scheme Pol -destination "generic/platform=$name" -derivedDataPath build-sdk \
               -skipMacroValidation build -quiet
           done
