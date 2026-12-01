@@ -249,6 +249,9 @@ class Hub(private val app: PolApp) : ConnectionListener {
         CallRegistry.addListener { info -> onCall(info) }
         app.sms.observe { s ->
             if (forwardable(s)) {
+                // As the phone's SMS app, the incoming-text notification on this phone is Pol's job
+                // (SmsNotify checks the role; while another app holds it, that app notifies instead).
+                if (s.box == 1) runCatching { app.pol.data.SmsNotify.incoming(app, s) }
                 val ts = targets(real = !TestGuards.isTestNumber(s.addr))
                 if (ts.isEmpty()) {
                     // No client is connected to take it now and the live send is one-shot: hold the text

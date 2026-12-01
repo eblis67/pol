@@ -43,6 +43,7 @@ class PolApp : Application() {
         nm.createNotificationChannel(NotificationChannel(CH_SETUP, getString(R.string.channel_setup), NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(CH_FIND, getString(R.string.channel_find), NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(CH_FILES, getString(R.string.channel_files), NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CH_SMS, getString(R.string.channel_sms), NotificationManager.IMPORTANCE_HIGH))
         ensureLinkService()
     }
 
@@ -78,5 +79,6 @@ class PolApp : Application() {
         const val CH_SETUP = "setup"
         const val CH_FIND = "find"
         const val CH_FILES = "files"
+        const val CH_SMS = "sms"
     }
 }

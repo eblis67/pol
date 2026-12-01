@@ -197,6 +197,15 @@ class MainActivity : Activity() {
         row.addView(button(getString(R.string.pair_iphone)) { showQr() })
         link.addView(row)
 
+        // Pol as the phone's SMS app (Stage 2): while another app holds the role, say plainly what
+        // taking it over means and offer the system's ask. Declining changes nothing — the card
+        // simply stays here, and everything keeps working through the other app as before.
+        if (!app.pol.data.SmsRole.isDefault(this)) {
+            val smsCard = card(getString(R.string.section_sms))
+            smsCard.addView(label(getString(R.string.sms_role_hint), R.color.text, 14f))
+            smsCard.addView(button(getString(R.string.sms_role_action)) { askSmsRole() })
+        }
+
         // Control panel (protocol §5.4): every extra feature is off until switched on here or from a
         // client; a switch flipped anywhere applies on every phone.
         val panel = card(getString(R.string.section_panel))
@@ -240,12 +249,14 @@ class MainActivity : Activity() {
         })
         setup.addView(step(getString(R.string.step_n, 2, getString(R.string.step_dialer)), app.sims.isDialer(), getString(R.string.action_set),
             help = getString(R.string.help_dialer)) { askDialerRole() })
+        setup.addView(step(getString(R.string.step_n, 3, getString(R.string.step_sms)), app.pol.data.SmsRole.isDefault(this), getString(R.string.action_set),
+            help = getString(R.string.help_sms)) { askSmsRole() })
         val pm = getSystemService(PowerManager::class.java)
-        setup.addView(step(getString(R.string.step_n, 3, getString(R.string.step_battery)), pm.isIgnoringBatteryOptimizations(packageName), getString(R.string.action_set),
+        setup.addView(step(getString(R.string.step_n, 4, getString(R.string.step_battery)), pm.isIgnoringBatteryOptimizations(packageName), getString(R.string.action_set),
             help = getString(R.string.help_battery)) { askBatteryExemption() })
         val adbDone = Adb.hasSecureSettings(this) && app.prefs.getBoolean("adb_paired", false)
         // Wireless debugging exists from Android 11; before that only TCP adb (below) can start the helper.
-        if (android.os.Build.VERSION.SDK_INT >= 30) setup.addView(step(getString(R.string.step_n, 4, getString(R.string.step_adb)), adbDone, getString(R.string.action_pair),
+        if (android.os.Build.VERSION.SDK_INT >= 30) setup.addView(step(getString(R.string.step_n, 5, getString(R.string.step_adb)), adbDone, getString(R.string.action_pair),
             help = getString(R.string.help_adb)) { startAdbPairing() })
 
         // Legacy TCP adb: opt-in, for Android 10 (no Wireless debugging) or a phone without a trusted Wi-Fi network.
@@ -395,6 +406,11 @@ class MainActivity : Activity() {
         val help = card(getString(R.string.section_help))
         help.addView(label(getString(R.string.report_hint), R.color.muted, 13f))
         help.addView(button(getString(R.string.report_title)) { ReportUi.send(this) { PhoneReport.build(app) } })
+    }
+
+    /** Asks for the SMS role (the banner card and the Setup step share this). */
+    private fun askSmsRole() {
+        runCatching { startActivityForResult(app.pol.data.SmsRole.requestIntent(this), 3) }
     }
 
     /** Asks for the dialer role (the Setup card and the setup guide share this). */

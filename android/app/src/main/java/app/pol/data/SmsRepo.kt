@@ -190,17 +190,20 @@ class SmsRepo(private val ctx: Context) {
     }
 
     /**
-     * Sends a text. As a non-default SMS app, the system writes the sent message to the provider for us.
-     * [dryRun] skips the radio entirely (tests).
+     * Sends a text. While Pol is not the SMS app, the system writes the sent message to the provider
+     * for us; while Pol IS the SMS app, storing it is our job and is done below. [dryRun] skips the
+     * radio entirely (tests).
      */
     fun send(to: String, body: String, sub: Int?, requestId: Int, dryRun: Boolean = false): String? {
         if (to.isBlank() || body.isEmpty()) return "empty recipient or body"
         if (dryRun) return null
+        var sentSub = SubscriptionManager.INVALID_SUBSCRIPTION_ID
         val mgr = try {
             val base = if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(SmsManager::class.java)
                 else @Suppress("DEPRECATION") SmsManager.getDefault()
             val subId = (ctx.applicationContext as PolApp).sims.resolveSub(sub, forSms = true)
                 ?: SubscriptionManager.INVALID_SUBSCRIPTION_ID
+            sentSub = subId
             if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
                 if (Build.VERSION.SDK_INT >= 31) base.createForSubscriptionId(subId)
                 else @Suppress("DEPRECATION") SmsManager.getSmsManagerForSubscriptionId(subId)
@@ -217,6 +220,21 @@ class SmsRepo(private val ctx: Context) {
         }
         return try {
             mgr.sendMultipartTextMessage(to, null, parts, sent, delivered)
+            // As the default SMS app, the sent row is ours to store (for any other app the system
+            // stores it); without it the text would be missing from the thread on both phones.
+            if (SmsRole.isDefault(ctx)) {
+                runCatching {
+                    val v = android.content.ContentValues().apply {
+                        put(Telephony.Sms.ADDRESS, to); put(Telephony.Sms.BODY, body)
+                        put(Telephony.Sms.DATE, System.currentTimeMillis())
+                        put(Telephony.Sms.READ, 1); put(Telephony.Sms.SEEN, 1)
+                        put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_SENT)
+                        if (sentSub != SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+                            put(Telephony.Sms.SUBSCRIPTION_ID, sentSub)
+                    }
+                    ctx.contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, v)
+                }.onFailure { Log.w(TAG, "sent row store failed: ${it.message}") }
+            }
             null
         } catch (t: Throwable) {
             t.message ?: t.javaClass.simpleName

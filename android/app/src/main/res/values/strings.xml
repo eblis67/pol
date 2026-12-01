@@ -7,6 +7,12 @@
     <string name="channel_setup">Setup</string>
     <string name="channel_find">Find my phone</string>
     <string name="channel_files">File transfers</string>
+    <string name="channel_sms">Text messages</string>
+    <string name="section_sms">Text messages</string>
+    <string name="sms_role_hint">If Pol becomes the default SMS app, it receives and stores incoming texts itself and shows their notifications on this phone. Read state then matches exactly on both phones, and no other messaging app is needed. Your texts stay on this phone, as always.</string>
+    <string name="sms_role_action">Make Pol the SMS app</string>
+    <string name="step_sms">Default SMS app</string>
+    <string name="help_sms">Tap Set and choose Pol as the default SMS app, so Pol itself receives and stores texts and read marks match on both phones.</string>
     <string name="section_files">Files</string>
     <string name="files_send">Send a file or photo</string>
     <string name="files_same_wifi">Both devices must be on the same Wi-Fi, or one connected to the other\'s hotspot.</string>
