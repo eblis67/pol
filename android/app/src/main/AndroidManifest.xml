@@ -202,6 +202,18 @@
             android:exported="false"
             android:launchMode="singleTop" />
 
+        <!-- Pol's own Recents and Contacts (call history + address book); opened from the home
+             screen, never by other apps. -->
+        <activity
+            android:name=".ui.RecentsActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
+        <activity
+            android:name=".ui.ContactsActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
         <receiver android:name=".data.SmsStatusReceiver" android:exported="false" />
         <receiver android:name=".adb.AdbPairingReceiver" android:exported="false" />
         <!-- Pairing with Wireless debugging, started from the notification's code field (a few seconds to a minute). -->

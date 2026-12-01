@@ -210,6 +210,21 @@ class MainActivity : Activity() {
             startActivity(Intent(this, SmsActivity::class.java))
         })
 
+        // Pol's own Recents: the phone's call history on this phone, with call-back and texting.
+        // Always shown, like the inbox — calls are core, not a panel feature.
+        val callsCard = card(getString(R.string.section_calls))
+        callsCard.addView(label(getString(R.string.calls_hint), R.color.text, 14f))
+        callsCard.addView(button(getString(R.string.calls_open)) {
+            startActivity(Intent(this, RecentsActivity::class.java))
+        })
+
+        // Pol's own Contacts: the phone's address book on this phone, with call and text actions.
+        val contactsCard = card(getString(R.string.section_contacts))
+        contactsCard.addView(label(getString(R.string.contacts_hint), R.color.text, 14f))
+        contactsCard.addView(button(getString(R.string.contacts_open)) {
+            startActivity(Intent(this, ContactsActivity::class.java))
+        })
+
         // Pol as the phone's SMS app (Stage 2): while another app holds the role, say plainly what
         // taking it over means and offer the system's ask. Declining changes nothing — the card
         // simply stays here, and everything keeps working through the other app as before.

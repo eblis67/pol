@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 1.2.1 — 2026-12-01
+
+- **New: the Android phone gets its own Calls and Contacts screens, next to the inbox** — a
+  «تماس‌ها» card on the hub home opens the phone's call history (name or number, incoming /
+  outgoing / missed — missed calls in the alarm colour — with the time, the call's length and
+  the SIM it used), and a «مخاطب‌ها» card opens the phone's contacts with the same name/number
+  search the SMS composer uses. Tapping a call or a contact offers «تماس» and «پیامک»: calling
+  back goes through the hub's own dial path and, on a two-SIM phone, asks which SIM to call
+  from first (named with the owner's SIM labels, starting from the voice-default SIM); texting
+  opens the number's conversation in the inbox, or the composer when there is none yet. The
+  call list follows the log live, like the inbox follows the message store. Reading only —
+  nothing is written to the call log or the contacts. Hub app only.
+
 ## 1.1.5 — 2026-12-01
 
 - **New: start a brand-new text from Pol's inbox on the Android phone** — the conversation
