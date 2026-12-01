@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 1.1.3 — 2026-12-01
+
+- **New: Pol has its own inbox on the Android phone** — a «پیامک‌ها» card on the home screen
+  opens the conversation list (contact name or number, latest text, time, unread badge) and
+  each conversation's messages, all read from the phone's message store. Opening a
+  conversation marks it read there, so the iPhone's unread badge clears through the usual
+  read-sync; the reply box sends through the same path as every other text (on the SIM the
+  conversation last used) and the sent text is stored as before. The incoming-text
+  notification now opens its conversation directly, and reading a conversation there drops
+  its notification. The inbox also works while another app holds the SMS role (reading and
+  sending only), so nothing about declining the role changes. Hub app only; nothing else
+  changes.
+
 ## 1.1.2 — 2026-12-01
 
 - **Fix: Pol did not recognise that it already WAS the SMS app** — the "am I the default?"

@@ -17,7 +17,7 @@ import app.pol.PolApp
 import app.pol.R
 import app.pol.core.Sms
 import app.pol.link.TestGuards
-import app.pol.ui.MainActivity
+import app.pol.ui.SmsActivity
 
 /**
  * Pol as the phone's SMS app (Stage 2): the pieces Android requires of the app holding the SMS role,
@@ -155,7 +155,9 @@ object SmsNotify {
         if (TestGuards.isTestNumber(s.addr)) return
         if (app.lists.isMuted(s.thread)) return
         val nm = app.getSystemService(NotificationManager::class.java)
-        val open = Intent(app, MainActivity::class.java)
+        val open = Intent(app, SmsActivity::class.java)
+            .putExtra(SmsActivity.EXTRA_THREAD, s.thread)
+            .putExtra(SmsActivity.EXTRA_ADDR, s.addr)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val pi = PendingIntent.getActivity(app, s.thread.toInt(), open,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -167,5 +169,11 @@ object SmsNotify {
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build())
+    }
+
+    /** Drop a conversation's notification once it has been read in Pol's inbox. */
+    fun cancel(app: PolApp, thread: Long) {
+        app.getSystemService(NotificationManager::class.java)
+            .cancel(NOTIF_BASE + (thread % 100_000).toInt())
     }
 }

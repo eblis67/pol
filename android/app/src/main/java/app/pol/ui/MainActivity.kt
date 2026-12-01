@@ -202,6 +202,14 @@ class MainActivity : Activity() {
         row.addView(button(getString(R.string.pair_iphone)) { showQr() })
         link.addView(row)
 
+        // Pol's own inbox: reading and answering texts on this phone lives here. Always shown —
+        // messages are core, not a panel feature — and it works with or without the SMS role.
+        val inboxCard = card(getString(R.string.section_messages))
+        inboxCard.addView(label(getString(R.string.sms_inbox_hint), R.color.text, 14f))
+        inboxCard.addView(button(getString(R.string.sms_open)) {
+            startActivity(Intent(this, SmsActivity::class.java))
+        })
+
         // Pol as the phone's SMS app (Stage 2): while another app holds the role, say plainly what
         // taking it over means and offer the system's ask. Declining changes nothing — the card
         // simply stays here, and everything keeps working through the other app as before.

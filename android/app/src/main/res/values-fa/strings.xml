@@ -12,6 +12,14 @@
     <string name="sms_role_hint">اگر پُل برنامهٔ پیش‌فرض پیامک شود، پیامک‌های ورودی را خودش می‌گیرد و نگه می‌دارد و اعلانشان را روی همین گوشی نشان می‌دهد. آن وقت خوانده‌شدن پیامک روی هر دو گوشی دقیقاً یکی می‌ماند و دیگر به برنامهٔ پیامک دیگری نیاز نیست. پیامک‌هایتان مثل همیشه فقط روی همین گوشی می‌مانند.</string>
     <string name="sms_role_action">پُل را برنامهٔ پیش‌فرض پیامک کن</string>
     <string name="sms_role_failed">صفحهٔ سیستم باز نشد — از تنظیمات گوشی امتحان کن</string>
+    <string name="section_messages">پیامک‌ها</string>
+    <string name="sms_inbox_hint">پیامک‌هایتان را همین‌جا در پُل، روی همین گوشی بخوانید و جواب بدهید.</string>
+    <string name="sms_open">دیدن پیامک‌ها</string>
+    <string name="sms_empty">هنوز پیامکی نیست.</string>
+    <string name="sms_reply_hint">پیام…</string>
+    <string name="sms_send">فرستادن</string>
+    <string name="sms_send_failed">پیام فرستاده نشد.</string>
+    <string name="sms_yesterday">دیروز</string>
     <string name="step_sms">برنامهٔ پیش‌فرض پیامک</string>
     <string name="help_sms">«تنظیم» را بزنید و پُل را برنامهٔ پیش‌فرض پیامک کنید تا پیامک‌ها را خودش بگیرد و نگه دارد و خوانده‌شدن روی هر دو گوشی یکی بماند.</string>
     <string name="section_files">فایل‌ها</string>

@@ -195,6 +195,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Pol's own inbox (conversation list + thread); opened from the home screen and from
+             the incoming-text notification, never by other apps. -->
+        <activity
+            android:name=".ui.SmsActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
         <receiver android:name=".data.SmsStatusReceiver" android:exported="false" />
         <receiver android:name=".adb.AdbPairingReceiver" android:exported="false" />
         <!-- Pairing with Wireless debugging, started from the notification's code field (a few seconds to a minute). -->
