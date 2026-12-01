@@ -12,8 +12,16 @@
   conversation last used) and the sent text is stored as before. The incoming-text
   notification now opens its conversation directly, and reading a conversation there drops
   its notification. The inbox also works while another app holds the SMS role (reading and
-  sending only), so nothing about declining the role changes. Hub app only; nothing else
-  changes.
+  sending only), so nothing about declining the role changes.
+- **Fix: a dismissed text notification came back** — the "already pushed" watermark for
+  incoming texts was written with an asynchronous prefs flush, and this phone's maker kills
+  the app process aggressively enough that the write was sometimes lost; the restart then
+  re-pushed old texts, re-posting their notifications (and re-forwarding them to the
+  iPhone). The watermark is now written synchronously and advanced before a text is handed
+  out, posting a notification is additionally guarded by a durable per-conversation
+  "already notified" mark, and a conversation that becomes fully read — on either phone —
+  now has its Android notification cancelled by the unread-mirror path. Hub app only;
+  nothing else changes.
 
 ## 1.1.2 — 2026-12-01
 

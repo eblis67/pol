@@ -148,12 +148,21 @@ class RespondViaMessageService : Service() {
  */
 object SmsNotify {
     private const val NOTIF_BASE = 7100
+    private const val PREFS = "sms_notify"
 
     fun incoming(app: PolApp, s: Sms) {
         if (s.box != 1) return   // inbox rows only — never for sent rows or drafts
         if (!SmsRole.isDefault(app)) return
         if (TestGuards.isTestNumber(s.addr)) return
         if (app.lists.isMuted(s.thread)) return
+        // At most once per message, ever: the per-thread notified watermark is committed to
+        // disk BEFORE the notification is posted, so no replay path (process death, provider
+        // re-scan) can ever show the same text again — the «ردش می‌کنم دوباره میاد» bug. A kill
+        // between the commit and the post loses one alert; the text itself is in the inbox.
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (s.id <= prefs.getLong("notified_${s.thread}", -1)) return
+        val tracked = (prefs.getStringSet("threads", emptySet()) ?: emptySet()) + s.thread.toString()
+        prefs.edit().putLong("notified_${s.thread}", s.id).putStringSet("threads", tracked).commit()
         val nm = app.getSystemService(NotificationManager::class.java)
         val open = Intent(app, SmsActivity::class.java)
             .putExtra(SmsActivity.EXTRA_THREAD, s.thread)
@@ -175,5 +184,28 @@ object SmsNotify {
     fun cancel(app: PolApp, thread: Long) {
         app.getSystemService(NotificationManager::class.java)
             .cancel(NOTIF_BASE + (thread % 100_000).toInt())
+    }
+
+    /**
+     * Cancel the notification of every tracked conversation that no longer has an unread
+     * incoming text — read on the iPhone (the read-sync marks the provider rows), read in
+     * Pol's inbox, or deleted. Called from the hub's unread-mirror path, which runs a couple
+     * of seconds after any provider change; the tracked set is persisted so this still works
+     * across process restarts.
+     */
+    fun cancelRead(app: PolApp) {
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val tracked = prefs.getStringSet("threads", emptySet()) ?: emptySet()
+        if (tracked.isEmpty()) return
+        // Provider unreadable right now? Cancel nothing — an empty answer here would
+        // otherwise drop live notifications (the same caution as SmsRepo.unreadIds).
+        if (app.sms.unreadIds() == null) return
+        val unreadThreads = app.sms.query("read = 0 AND type = 1", null, "_id DESC", 3000)
+            .map { it.thread }.toSet()
+        val nm = app.getSystemService(NotificationManager::class.java)
+        val gone = tracked.filter { it.toLongOrNull() !in unreadThreads }
+        if (gone.isEmpty()) return
+        for (t in gone) nm.cancel(NOTIF_BASE + ((t.toLongOrNull() ?: 0) % 100_000).toInt())
+        prefs.edit().putStringSet("threads", tracked - gone.toSet()).apply()
     }
 }

@@ -24,10 +24,15 @@ class SmsRepo(private val ctx: Context) {
     private var observer: ContentObserver? = null
     private val thread = HandlerThread("sms-observer").apply { start() }
 
-    /** Highest SMS id already pushed live, so the observer only reports new rows. */
+    /** Highest SMS id already pushed live, so the observer only reports new rows.
+     *  Written with commit(), never apply(): this phone's maker kills the app process
+     *  aggressively, and an apply() still sitting in memory when the process died let the
+     *  watermark regress — the restart then re-emitted old rows, which re-forwarded old
+     *  texts to the iPhone and re-posted their notifications (the «ردش می‌کنم دوباره میاد»
+     *  bug). The write is synchronous because poll() only ever runs on background threads. */
     private var lastPushed: Long
         get() = prefs.getLong("last_pushed", -1)
-        set(v) = prefs.edit().putLong("last_pushed", v).apply()
+        set(v) { prefs.edit().putLong("last_pushed", v).commit() }
 
     fun maxId(): Long = query("_id > ?", arrayOf("0"), "_id DESC", 1).firstOrNull()?.id ?: 0
 
@@ -86,8 +91,12 @@ class SmsRepo(private val ctx: Context) {
     @Synchronized fun poll(onNew: (Sms) -> Unit) {
         val news = since(lastPushed.coerceAtLeast(1), 200)
         for (s in news) {
-            onNew(s)
+            // Advance the (now durable) watermark BEFORE handing the row out: a process death
+            // after this point must never re-emit the row. Losing a live push to a kill in this
+            // exact instant is the safe direction — the text is in the provider and the next
+            // connect syncs it — while a duplicate forward/notification is user-visible.
             if (s.id > lastPushed) lastPushed = s.id
+            onNew(s)
         }
     }
 

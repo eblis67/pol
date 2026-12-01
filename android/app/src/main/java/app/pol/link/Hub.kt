@@ -167,6 +167,10 @@ class Hub(private val app: PolApp) : ConnectionListener {
      *  cannot get stuck stale (the lost-broadcast bug behind the stuck unread count). */
     private fun pushUnread() {
         val ids = app.sms.unreadIds() ?: return
+        // A conversation read anywhere (iPhone read-sync, Pol's own inbox) loses its Android
+        // notification here — before the mirror's early returns, so this also happens while
+        // no client is connected and when the mirror itself did not change.
+        runCatching { SmsNotify.cancelRead(app) }
         val key = ids.joinToString(",")
         if (key == lastUnread) return
         if (targets().isEmpty()) return
