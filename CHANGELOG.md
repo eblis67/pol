@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+## 1.1.0 — 2026-12-01
+
+- **Pol can now be the Android phone's default SMS app** — a banner on the hub's home screen (and a
+  step in the setup guide) asks Android for the SMS role, with the owner's tap; nothing is taken
+  silently. As the default app, Pol itself receives every incoming text (SMS_DELIVER), stores it in
+  the system message store, posts the Android notification and forwards it over the bridge exactly
+  as before — including the wake behaviour — and texts sent from the other phone are stored as sent
+  by Pol itself. Read state, threads and replies keep working as they did, and the Fossify /
+  Google-Messages detour is gone: while another app holds the role, everything works exactly as in
+  1.0.6, and the helper's OP_WRITE_SMS path is untouched. MMS stays out of scope (the role's
+  WAP-push receiver is a log-only stub).
+- **Four new panel switches, all off by default** (the panel now has twelve; Demo is still first):
+  *One-time code copy* — a code in an incoming text gets a one-tap Copy button in the iPhone's
+  conversation and in its notification, and is highlighted in the thread; while the switch is off a
+  code is just text. *SIM names* — give each SIM your own name on the Android phone (همراه اول,
+  ایرانسل, …); the names ride in the status only while the switch is on and show everywhere the
+  carrier name did, on both phones. *Link health* — a read-only card on the hub's home screen fed by
+  the 1.0.6 liveness machinery: connected/checking, how long since the other phone was last heard
+  from, how many times the link dropped today and when the last drop was. *Renewal reminder* (iPhone)
+  — a local notification scheduled for the day before the free signature expires (day 6), plus a
+  warning in the Renewal section on the last day, so the install is refreshed from a computer in time.
+- **Interactive Persian guide site** — a new step-by-step guide (install on Android and iPhone,
+  pairing, the default-SMS step, every panel switch, troubleshooting, privacy) under `docs/guide/`,
+  linked from the documentation home and the Persian guide.
+- conscrypt 2.9.0 → 2.10.0 (Dependabot, CVE-2026-132784).
+- CI and Docs: the macOS jobs now run on Intel runners (the arm pool left them queued/cancelled);
+  the Swift reference's hosting base path is `pol/swift` (was a leftover `tether/swift`).
+
 ## 1.0.6 — 2026-11-30
 
 - **Fix: the link could be dead for minutes while both phones showed "connected"** —
