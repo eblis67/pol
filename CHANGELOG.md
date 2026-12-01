@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 1.1.4 — 2026-12-01
+
+- **Fix: loading the phone's existing texts "from zero" stormed notifications and froze
+  the phone** — when the bridge caught up over the stored backlog (hundreds of old texts),
+  each one that passed the poll was treated as new and raised its notification, until the
+  drain finished; on a phone with 500+ stored texts that was a minutes-long storm. A text
+  may now notify only when it is genuinely new: it must have landed in the store after a
+  baseline snapshot taken when the link service (re)starts, and its own timestamp must be
+  close to now. Everything else — history loads, catch-up after the process was killed,
+  replays — is forwarded and synced silently, exactly as before, just without the alert.
+  The 1.1.3 protections (durable watermarks, cancel-on-read) are unchanged. Hub app only.
+
 ## 1.1.3 — 2026-12-01
 
 - **New: Pol has its own inbox on the Android phone** — a «پیامک‌ها» card on the home screen

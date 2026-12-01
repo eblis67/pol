@@ -142,6 +142,24 @@ class RespondViaMessageService : Service() {
 }
 
 /**
+ * The backlog gate for [SmsNotify]: a text may raise a notification only when it is genuinely
+ * new — it landed in the store after the baseline snapshot ([SmsNotify.armBaseline], taken when
+ * the link service (re)starts and, lazily, the first time a text is considered after the SMS
+ * role becomes Pol's) AND the sender's timestamp is close to now. Everything the bridge loads
+ * or replays as history — the from-zero catch-up over a store of hundreds of old texts, a
+ * watermark replay after the process was killed — fails at least one of the two checks and is
+ * synced silently: no notification storm, no freeze, the texts still reach the inbox and the
+ * iPhone. Pure, so the rule itself is unit-tested.
+ */
+object SmsNotifyGate {
+    /** How close to "now" a text's own timestamp must be to count as new. */
+    const val WINDOW_MS = 5 * 60_000L
+
+    fun mayNotify(id: Long, dateMs: Long, baselineId: Long, nowMs: Long): Boolean =
+        id > baselineId && dateMs >= nowMs - WINDOW_MS
+}
+
+/**
  * The incoming-text notification on this phone. While another app holds the SMS role, that app posts
  * it and Pol stays quiet; once Pol IS the messaging app nobody else will post it, so Pol does —
  * one notification per conversation, replaced by the next text in it, gone when tapped.
@@ -149,17 +167,38 @@ class RespondViaMessageService : Service() {
 object SmsNotify {
     private const val NOTIF_BASE = 7100
     private const val PREFS = "sms_notify"
+    private const val KEY_BASELINE = "baseline_id"
+
+    /**
+     * Snapshot the store's newest id as the notify baseline: everything already in the store
+     * at this moment is history and must never raise a notification (see [SmsNotifyGate]).
+     * Called when the link service (re)starts, before the SMS observer is registered.
+     */
+    fun armBaseline(app: PolApp) {
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.edit().putLong(KEY_BASELINE, app.sms.maxId()).commit()
+    }
 
     fun incoming(app: PolApp, s: Sms) {
         if (s.box != 1) return   // inbox rows only — never for sent rows or drafts
         if (!SmsRole.isDefault(app)) return
         if (TestGuards.isTestNumber(s.addr)) return
         if (app.lists.isMuted(s.thread)) return
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // Backlog never notifies: a text counts as new only past the baseline snapshot and
+        // with a timestamp close to now. The baseline is armed at service start; arm it here
+        // too if it somehow is not (first run after the role became Pol's) — silently,
+        // because whatever is already stored at that moment is by definition history.
+        var baseline = prefs.getLong(KEY_BASELINE, -1)
+        if (baseline < 0) {
+            baseline = app.sms.maxId()
+            prefs.edit().putLong(KEY_BASELINE, baseline).commit()
+        }
+        if (!SmsNotifyGate.mayNotify(s.id, s.date, baseline, System.currentTimeMillis())) return
         // At most once per message, ever: the per-thread notified watermark is committed to
         // disk BEFORE the notification is posted, so no replay path (process death, provider
         // re-scan) can ever show the same text again — the «ردش می‌کنم دوباره میاد» bug. A kill
         // between the commit and the post loses one alert; the text itself is in the inbox.
-        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (s.id <= prefs.getLong("notified_${s.thread}", -1)) return
         val tracked = (prefs.getStringSet("threads", emptySet()) ?: emptySet()) + s.thread.toString()
         prefs.edit().putLong("notified_${s.thread}", s.id).putStringSet("threads", tracked).commit()

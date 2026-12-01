@@ -255,6 +255,10 @@ class Hub(private val app: PolApp) : ConnectionListener {
         if (share.sharing) bg { shareFailSafe(true) }
         // Call events go out from the Telecom callback itself, ahead of anything queued (ring latency).
         CallRegistry.addListener { info -> onCall(info) }
+        // Everything already in the SMS store at this moment is history: snapshot its newest
+        // id as the notify baseline BEFORE the observer starts, so a catch-up drain over the
+        // backlog syncs silently instead of storming notifications (SmsNotifyGate).
+        runCatching { SmsNotify.armBaseline(app) }
         app.sms.observe { s ->
             if (forwardable(s)) {
                 // As the phone's SMS app, the incoming-text notification on this phone is Pol's job
