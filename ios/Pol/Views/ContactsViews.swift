@@ -93,6 +93,8 @@ struct ContactDetailView: View {
     let original: Contact
     @State private var editing = false
     @State private var confirmBlock = false
+    /// A number waiting on the which-SIM question (two SIMs only; otherwise calls dial at once).
+    @State private var callNumber: String?
 
     init(contact: Contact) { original = contact }
     private var contact: Contact { model.data.contacts.first { $0.id == original.id } ?? original }
@@ -122,7 +124,7 @@ struct ContactDetailView: View {
                         }
                         Spacer()
                         Button { openThread(p.n) } label: { Image(systemName: "message.fill").accessibilityLabel(Text("Message")) }.buttonStyle(.borderless)
-                        Button { model.dial(p.n, sub: model.preferredSim(for: p.n)) } label: { Image(systemName: "phone.fill").accessibilityLabel(Text("Call")) }
+                        Button { if model.canChooseCallSim { callNumber = p.n } else { model.dial(p.n, sub: model.preferredSim(for: p.n)) } } label: { Image(systemName: "phone.fill").accessibilityLabel(Text("Call")) }
                             .buttonStyle(.borderless).padding(.leading, 12)
                     }
                 }
@@ -152,6 +154,7 @@ struct ContactDetailView: View {
         } message: {
             Text("You will not receive phone calls or messages from people on the block list.")
         }
+        .modifier(CallSimChooser(number: $callNumber))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {

@@ -370,6 +370,18 @@ final class AppModel {
         return sim.displayName.isEmpty ? String(localized: "SIM \(sim.slot + 1)") : sim.displayName
     }
 
+    /// Whether starting a call should first ask which SIM carries it: only a phone with two
+    /// SIMs has a choice to offer (with one, calls go out exactly as they always have).
+    var canChooseCallSim: Bool { sims.count > 1 }
+
+    /// A SIM's name in a chooser: the owner's label when there is one (the panel's SIM-labels
+    /// feature), else the SIM's own name, else "SIM n" — with the carrier added when it says
+    /// more than the name does.
+    func simChoiceLabel(_ sim: SimInfo) -> String {
+        let name = sim.displayName.isEmpty ? String(localized: "SIM \(sim.slot + 1)") : sim.displayName
+        return sim.carrier.isEmpty || sim.carrier == name ? name : "\(name) · \(sim.carrier)"
+    }
+
     /// "Mark all as read": every conversation at once. Live messages behave — their read marks
     /// arrive from the Android phone — but a backlog built up while the mirror was behind never
     /// corrected itself (the historical rows' flags live on the Android phone and nothing rewrites

@@ -152,6 +152,8 @@
 "Delete Message" = "حذف پیام";
 "This message will be deleted from your Android phone and all your devices." = "این پیام از گوشی اندروید و همهٔ دستگاه‌هایتان حذف می‌شود.";
 "Call" = "تماس";
+"Choose the SIM for this call" = "با کدام سیم‌کارت تماس گرفته شود؟";
+"Default" = "پیش‌فرض";
 "Delete from Recents" = "حذف از اخیر";
 "Clear" = "پاک کردن";
 "Clear All Recents" = "پاک کردن همهٔ تماس‌های اخیر";

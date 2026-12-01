@@ -299,8 +299,15 @@ struct SimPicker: View {
                     Button {
                         sub = sim.sub
                     } label: {
-                        Label("\(sim.displayName) · \(sim.carrier)", systemImage: sub == sim.sub ? "checkmark" : "simcard")
+                        Label(model.simChoiceLabel(sim), systemImage: sub == sim.sub ? "checkmark" : "simcard")
                     }
+                }
+                // No choice at all: the Android phone's own default decides, as it did
+                // before there was a picker.
+                Button {
+                    sub = nil
+                } label: {
+                    Label("Default", systemImage: sub == nil ? "checkmark" : "simcard.fill")
                 }
                 .onAppear { hideKeyboard() }   // the menu must not open under / over the keyboard
             } label: {
@@ -315,8 +322,34 @@ struct SimPicker: View {
     }
 
     private var label: String {
+        guard let sub else { return String(localized: "Default") }
         guard let sim = model.sims.first(where: { $0.sub == sub }) else { return String(localized: "SIM") }
         return sim.displayName.isEmpty ? "SIM \(sim.slot + 1)" : sim.displayName
+    }
+}
+
+/// Asks which SIM should carry a call, then places it. The caller sets `number` only when
+/// `model.canChooseCallSim` (two SIMs on the Android phone); with fewer there is nothing to
+/// ask and the caller dials at once, as before. "Default" sends no SIM choice at all — the
+/// Android phone uses its own default SIM, exactly as calls went out before this chooser.
+struct CallSimChooser: ViewModifier {
+    @Environment(\.appModel) private var model
+    @Binding var number: String?
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(number.map { model.displayName($0) } ?? "",
+                                   isPresented: Binding(get: { number != nil },
+                                                        set: { if !$0 { number = nil } }),
+                                   titleVisibility: .visible) {
+            if let n = number {
+                ForEach(model.sims) { sim in
+                    Button { model.dial(n, sub: sim.sub); number = nil } label: { Text(verbatim: model.simChoiceLabel(sim)) }
+                }
+                Button { model.dial(n, sub: nil); number = nil } label: { Text("Default") }
+            }
+        } message: {
+            Text("Choose the SIM for this call")
+        }
     }
 }
 

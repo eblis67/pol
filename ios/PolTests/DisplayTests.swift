@@ -36,6 +36,24 @@ final class DisplayTests: XCTestCase {
         XCTAssertEqual(m.numberRegion, "ir", "default SIM without a country: the first SIM that has one")
     }
 
+    /// Two SIMs offer a choice of which one carries a call; one (or none) does not.
+    func testCallSimChoiceOfferedOnlyWithTwoSims() {
+        feed(m, wire(MsgType.status, status(sims: [SimInfo(slot: 0, sub: 3, name: "A", carrier: "C")], defaultSub: 3)))
+        XCTAssertFalse(m.canChooseCallSim)
+        feed(m, wire(MsgType.status, status(sims: [SimInfo(slot: 0, sub: 3, name: "A", carrier: "C"),
+                                                   SimInfo(slot: 1, sub: 2, name: "B", carrier: "D")], defaultSub: 3)))
+        XCTAssertTrue(m.canChooseCallSim)
+    }
+
+    /// A chooser names a SIM by the owner's label when there is one, else its own name, and
+    /// adds the carrier only when it says more than the name does.
+    func testSimChoiceLabel() {
+        XCTAssertEqual(m.simChoiceLabel(SimInfo(slot: 0, sub: 3, name: "IR-MCI", carrier: "MCI")), "IR-MCI · MCI")
+        XCTAssertEqual(m.simChoiceLabel(SimInfo(slot: 1, sub: 2, name: "Irancell", carrier: "Irancell")), "Irancell")
+        XCTAssertEqual(m.simChoiceLabel(SimInfo(slot: 1, sub: 2, name: "Irancell", carrier: "MTN", label: "Work")), "Work · MTN")
+        XCTAssertEqual(m.simChoiceLabel(SimInfo(slot: 1, sub: 2, name: "", carrier: "")), "SIM 2")
+    }
+
     /// Short codes and USSD codes are shown unchanged.
     func testShortCodesUnchanged() {
         XCTAssertEqual(m.formatted("*140#"), "*140#")

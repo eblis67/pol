@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## 1.2.2 — 2026-12-01
+
+- **New (iPhone): choose which SIM carries a call as you place it** — on a phone with two
+  SIMs, the call button on a contact and tapping (or long-pressing) a Recent no longer
+  dials at once: a chooser asks which SIM the call should go out on, naming each SIM the
+  way the SIM-labels feature names it, with a «پیش‌فرض» (Default) choice that sends no
+  preference at all and lets the Android phone use its own default, exactly as calls went
+  out before. The keypad's and the message views' existing SIM picker gains the same
+  Default entry. With one SIM nothing changes — calls dial at once, as always. The SIM a
+  call went out on already showed on the call screen and shows the chosen one now. iPhone
+  app only; the Android phone already understood a per-call SIM.
+- **Fix (iPhone): two Live Activities for the same phone could stack on the Lock
+  Screen** — when the link dropped, the activity was ended at once but left on screen
+  for a few minutes with its final "out of reach" state; when the link returned inside
+  those minutes (a flap, which this link has), a fresh activity started next to it, and
+  the Lock Screen showed the stale card (an old battery reading and all) above the live
+  one. The link-down end is now flap-tolerant: the final state is shown on the same
+  activity and the activity is only ended if the link stays down, so a returning link
+  revives the one card instead of minting a second. Ends already in flight are never
+  adopted back as the live activity, and a final-state card left by a previous process
+  is cleaned up on the next refresh instead of waiting for a link that may not come.
+
 ## 1.2.1 — 2026-12-01
 
 - **New: the Android phone gets its own Calls and Contacts screens, next to the inbox** — a

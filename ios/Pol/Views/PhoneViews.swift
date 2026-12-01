@@ -8,6 +8,8 @@ struct RecentsView: View {
     @State private var search = ""
     @State private var blocking: String?
     @State private var clearing = false
+    /// A number waiting on the which-SIM question (two SIMs only; otherwise calls dial at once).
+    @State private var callNumber: String?
 
     private func message(_ num: String) {
         Router.shared.tab = .messages
@@ -38,14 +40,14 @@ struct RecentsView: View {
                     Text(shortTime(e.date)).font(.caption).foregroundStyle(.secondary)
                 }
                 .contentShape(Rectangle())
-                .onTapGesture { model.dial(e.num, sub: e.sub) }
+                .onTapGesture { if model.canChooseCallSim { callNumber = e.num } else { model.dial(e.num, sub: e.sub) } }
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     // Like Phone: a swipe deletes the entry at once (from the Android phone and every device).
                     Button(role: .destructive) { model.deleteRecents([e.id]) } label: { Label("Delete", systemImage: "trash") }
                     Button { message(e.num) } label: { Label("Message", systemImage: "message") }.tint(.teal)
                 }
                 .contextMenu {
-                    Button { model.dial(e.num, sub: e.sub) } label: { Label("Call", systemImage: "phone") }
+                    Button { if model.canChooseCallSim { callNumber = e.num } else { model.dial(e.num, sub: e.sub) } } label: { Label("Call", systemImage: "phone") }
                     Button { message(e.num) } label: { Label("Message", systemImage: "message") }
                     Button { UIPasteboard.general.string = e.num } label: { Label("Copy", systemImage: "doc.on.doc") }
                     if model.isBlocked(e.num) {
@@ -82,6 +84,7 @@ struct RecentsView: View {
             } message: {
                 Text("The call history will be deleted from your Android phone and all your devices.")
             }
+            .modifier(CallSimChooser(number: $callNumber))
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button("Clear") { clearing = true }
