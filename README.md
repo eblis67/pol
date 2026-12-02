@@ -87,7 +87,7 @@ Step by step: [Install guide](docs/INSTALL.md) ·
 </tr>
 <tr>
 <td align="center"><img src="docs/screenshots/ios-keypad-demo.jpg" width="270" alt="Keypad on iPhone with SIM picker (demo mode)"><br><sub>Keypad on iPhone with SIM picker (demo mode)</sub></td>
-<td></td>
+<td align="center"><img src="docs/screenshots/ios-home-screen.jpg" width="270" alt="Pol on the iPhone home screen"><br><sub>Pol on the iPhone home screen</sub></td>
 </tr>
 </table>
 
