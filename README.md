@@ -21,6 +21,8 @@ carrier codes (USSD), find my phone, ringer mode, Wi-Fi file transfer, the
 iPhone Live Activity, demo mode and call-audio choices. Bridged calls, texts
 and contacts are the always-on base.
 
+📖 **راهنمای قدم‌به‌قدم فارسی:** [سایت راهنمای پُل](https://eblis67.github.io/pol/guide/) — نصب و راه‌اندازی، قدم‌به‌قدم و با عکس.
+
 ## امکانات پُل
 
 پُل گوشی اندرویدیِ سیم‌کارت‌دار را به آیفون (یا یک گوشی اندرویدی دیگر) وصل می‌کند تا تماس‌ها، پیامک‌ها و مخاطب‌های آن گوشی روی گوشیِ دستتان باشد. امکاناتش، دانه‌دانه:
