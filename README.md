@@ -24,6 +24,30 @@ and contacts are the always-on base.
 Step by step: [Install guide](docs/INSTALL.md) ·
 [راهنمای فارسی](docs/fa/README.md)
 
+## Screenshots
+
+### Android — the phone with the SIMs (hub)
+
+<img src="docs/screenshots/android-home-full.jpg" width="270" alt="Pol hub home: connection, SMS, Calls and Contacts cards">
+<img src="docs/screenshots/android-home.png" width="270" alt="Pol hub home, upper part">
+<img src="docs/screenshots/android-home-full-2.jpg" width="270" alt="Pol hub home, all cards">
+
+<img src="docs/screenshots/android-control-panel.jpg" width="270" alt="Hub control panel in Persian, Demo first">
+<img src="docs/screenshots/android-setup-checklist.jpg" width="270" alt="Hub setup checklist, all steps done">
+<img src="docs/screenshots/android-call-audio.jpg" width="270" alt="Hub call-audio settings">
+
+### iPhone — the client
+
+<img src="docs/screenshots/ios-lock-screen-live-activity.jpg" width="270" alt="Pol Live Activity on the iPhone lock screen: the Android phone's carriers and battery">
+<img src="docs/screenshots/ios-control-panel.jpg" width="270" alt="Control panel on iPhone, Demo first, all switches off">
+<img src="docs/screenshots/ios-control-panel-demo.jpg" width="270" alt="Control panel on iPhone with Demo on">
+
+<img src="docs/screenshots/ios-contacts-demo.jpg" width="270" alt="Contacts on iPhone (demo mode)">
+<img src="docs/screenshots/ios-recents-demo.jpg" width="270" alt="Recents / call history on iPhone (demo mode)">
+<img src="docs/screenshots/ios-messages-demo.jpg" width="270" alt="Messages on iPhone (demo mode)">
+
+<img src="docs/screenshots/ios-keypad-demo.jpg" width="270" alt="Keypad on iPhone with SIM picker (demo mode)">
+
 ## Version 1.0.0
 
 The first release under the Pol name: a fresh identity (new app ids, new
