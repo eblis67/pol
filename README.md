@@ -30,7 +30,6 @@ Step by step: [Install guide](docs/INSTALL.md) ·
 
 <img src="docs/screenshots/android-home-full.jpg" width="270" alt="Pol hub home: connection, SMS, Calls and Contacts cards">
 <img src="docs/screenshots/android-home.png" width="270" alt="Pol hub home, upper part">
-<img src="docs/screenshots/android-home-full-2.jpg" width="270" alt="Pol hub home, all cards">
 
 <img src="docs/screenshots/android-control-panel.jpg" width="270" alt="Hub control panel in Persian, Demo first">
 <img src="docs/screenshots/android-setup-checklist.jpg" width="270" alt="Hub setup checklist, all steps done">
