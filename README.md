@@ -59,14 +59,11 @@ Step by step: [Install guide](docs/INSTALL.md) ·
 <table>
 <tr>
 <td align="center"><img src="docs/screenshots/android-home-full.jpg" width="270" alt="Pol hub home: connection, SMS, Calls and Contacts cards"><br><sub>Pol hub home: connection, SMS, Calls and Contacts cards</sub></td>
-</tr>
-<tr>
 <td align="center"><img src="docs/screenshots/android-control-panel.jpg" width="270" alt="Hub control panel in Persian, Demo first"><br><sub>Hub control panel in Persian, Demo first</sub></td>
-<td align="center"><img src="docs/screenshots/android-setup-checklist.jpg" width="270" alt="Hub setup checklist, all steps done"><br><sub>Hub setup checklist, all steps done</sub></td>
 </tr>
 <tr>
+<td align="center"><img src="docs/screenshots/android-setup-checklist.jpg" width="270" alt="Hub setup checklist, all steps done"><br><sub>Hub setup checklist, all steps done</sub></td>
 <td align="center"><img src="docs/screenshots/android-call-audio.jpg" width="270" alt="Hub call-audio settings"><br><sub>Hub call-audio settings</sub></td>
-<td></td>
 </tr>
 </table>
 
