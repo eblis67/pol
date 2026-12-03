@@ -171,6 +171,11 @@
     <string name="feature_simlabels">SIM names</string>
     <string name="feature_linkhealth">Link health</string>
     <string name="feature_renewal">Renewal reminder</string>
+    <string name="feature_battery">Battery alerts</string>
+    <string name="feature_faraway">Far-away alert</string>
+    <string name="feature_night">Night rule</string>
+    <string name="feature_ringtones">SIM ringtones</string>
+    <string name="feature_quickreplies">Quick replies</string>
     <string name="tab_badge">%1$s, %2$d new</string>
     <string name="tab_contacts">Contacts</string>
     <string name="tab_keypad">Keypad</string>

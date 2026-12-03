@@ -26,13 +26,25 @@ public enum Feature {
     public static let linkHealth = "linkHealth"
     /// Day-6 reminder that this free-signed install expires the next day (1.1).
     public static let renewal = "renewal"
+    /// This iPhone is told when the Android phone's battery runs low or finishes charging (1.4).
+    public static let batteryAlerts = "batteryAlerts"
+    /// One notification when the link to the Android phone is unexpectedly lost (1.4).
+    public static let farAwayAlert = "farAwayAlert"
+    /// At night only Favourites ring on this iPhone; other calls arrive silently (1.4).
+    public static let nightRule = "nightRule"
+    /// A call arriving on a SIM rings with that SIM's own tone on this iPhone (1.4).
+    public static let simRingtones = "simRingtones"
+    /// Ready-made texts offered when declining a call; the Android phone texts the caller (1.4).
+    public static let quickReplies = "quickReplies"
 
     /// Every switch the panel knows, in panel order.
     public static let all = [demo, internet, ussd, find, ringer, files, liveActivity, callAudio,
-                             otpCopy, simLabels, linkHealth, renewal]
+                             otpCopy, simLabels, linkHealth, renewal,
+                             batteryAlerts, farAwayAlert, nightRule, simRingtones, quickReplies]
     /// The switches whose feature exists in this build; the panels show only these.
     public static let available: Set<String> = [internet, ussd, find, ringer, files, demo, liveActivity, callAudio,
-                                                otpCopy, simLabels, linkHealth, renewal]
+                                                otpCopy, simLabels, linkHealth, renewal,
+                                                batteryAlerts, farAwayAlert, nightRule, simRingtones, quickReplies]
 }
 
 /// One side's copy of the panel state: a value per feature id (absent = off) plus a revision that grows

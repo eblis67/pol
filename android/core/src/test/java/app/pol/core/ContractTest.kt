@@ -40,6 +40,7 @@ class ContractTest {
         "call.mute" to listOf(F("on", K.BOOL, true)),
         "call.dtmf" to listOf(F("cid", K.STR, true), F("d", K.STR, true)),
         "call.dial" to listOf(F("num", K.STR, true), F("sub", K.INT)),
+        "call.respond" to listOf(F("cid", K.STR, true), F("text", K.STR, true)),
         "selftest" to emptyList(),
         "audio.set" to listOf(F("micMute", K.BOOL), F("mic", K.STR)),
         "net.get" to emptyList(),

@@ -107,6 +107,11 @@
     <string name="feature_simlabels">SIM names</string>
     <string name="feature_linkhealth">Link health</string>
     <string name="feature_renewal">Renewal reminder</string>
+    <string name="feature_battery">Battery alerts</string>
+    <string name="feature_faraway">Far-away alert</string>
+    <string name="feature_night">Night rule</string>
+    <string name="feature_ringtones">SIM ringtones</string>
+    <string name="feature_quickreplies">Quick replies</string>
     <string name="section_linkhealth">Link health</string>
     <string name="health_heard">Last heard from the linked phone: %1$s</string>
     <string name="health_now">just now</string>

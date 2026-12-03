@@ -252,6 +252,11 @@ class MainActivity : Activity() {
                     Feature.SIM_LABELS -> R.string.feature_simlabels
                     Feature.LINK_HEALTH -> R.string.feature_linkhealth
                     Feature.RENEWAL -> R.string.feature_renewal
+                    Feature.BATTERY_ALERTS -> R.string.feature_battery
+                    Feature.FAR_AWAY_ALERT -> R.string.feature_faraway
+                    Feature.NIGHT_RULE -> R.string.feature_night
+                    Feature.SIM_RINGTONES -> R.string.feature_ringtones
+                    Feature.QUICK_REPLIES -> R.string.feature_quickreplies
                     else -> R.string.feature_ringer
                 })
                 textSize = 16f; setTextColor(color(R.color.text))

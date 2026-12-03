@@ -1,0 +1,13 @@
+{
+  "t": "call.responded",
+  "dir": "phone-to-client",
+  "variants": {
+    "full": {
+      "ok": false,
+      "err": "no such call"
+    },
+    "old": {
+      "ok": true
+    }
+  }
+}

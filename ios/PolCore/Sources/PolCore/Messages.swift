@@ -43,6 +43,7 @@ public enum MsgType {
     public static let callAnswer = "call.answer", callReject = "call.reject", callEnd = "call.end"
     public static let callHold = "call.hold", callMute = "call.mute", callDtmf = "call.dtmf"
     public static let callDial = "call.dial", callDialed = "call.dialed", callTake = "call.take"
+    public static let callRespond = "call.respond", callResponded = "call.responded"
     public static let audioStart = "audio.start", audioStop = "audio.stop", audioStats = "audio.stats", audioSet = "audio.set"
     public static let selftest = "selftest", selftestResult = "selftest.result"
     public static let netGet = "net.get", netSet = "net.set", netState = "net.state"
@@ -399,6 +400,9 @@ public struct CallHold: Codable, Equatable, Sendable { public var cid: String; p
 public struct CallMute: Codable, Equatable, Sendable { public var on: Bool; public init(on: Bool) { self.on = on } }
 public struct CallDtmf: Codable, Equatable, Sendable { public var cid: String; public var d: String; public init(cid: String, d: String) { self.cid = cid; self.d = d } }
 public struct CallDial: Codable, Equatable, Sendable { public var num: String; public var sub: Int?; public init(num: String, sub: Int?) { self.num = num; self.sub = sub } }
+/// Decline this ringing call and text the caller [text] from the SIM the call arrived on (1.4,
+/// the panel's `quickReplies` feature). The Android phone answers `call.responded` (an OkResult).
+public struct CallRespond: Codable, Equatable, Sendable { public var cid: String; public var text: String; public init(cid: String, text: String) { self.cid = cid; self.text = text } }
 public struct OkResult: Codable, Equatable, Sendable { public var ok: Bool; public var err: String?; public init(ok: Bool, err: String? = nil) { self.ok = ok; self.err = err } }
 
 public struct AudioStart: Codable, Equatable, Sendable {

@@ -41,14 +41,26 @@ object Feature {
     const val LINK_HEALTH = "linkHealth"
     /** The iPhone's day-6 reminder that its free-signed install expires the next day (1.1). */
     const val RENEWAL = "renewal"
+    /** The iPhone is told when this phone's battery runs low or finishes charging (1.4). */
+    const val BATTERY_ALERTS = "batteryAlerts"
+    /** One notification on the iPhone when the link to this phone is unexpectedly lost (1.4). */
+    const val FAR_AWAY_ALERT = "farAwayAlert"
+    /** At night only Favourites ring on the iPhone; other calls arrive silently (1.4). */
+    const val NIGHT_RULE = "nightRule"
+    /** A call arriving on a SIM rings with that SIM's own tone on the iPhone (1.4). */
+    const val SIM_RINGTONES = "simRingtones"
+    /** Ready-made texts offered when declining a call; this phone texts the caller (1.4). */
+    const val QUICK_REPLIES = "quickReplies"
 
     /** Every switch the panel knows, in panel order. */
     val ALL = listOf(DEMO, INTERNET, USSD, FIND, RINGER, FILES, LIVE_ACTIVITY, CALL_AUDIO,
-        OTP_COPY, SIM_LABELS, LINK_HEALTH, RENEWAL)
+        OTP_COPY, SIM_LABELS, LINK_HEALTH, RENEWAL,
+        BATTERY_ALERTS, FAR_AWAY_ALERT, NIGHT_RULE, SIM_RINGTONES, QUICK_REPLIES)
 
     /** The switches whose feature exists in this build; the panels show only these. */
     val AVAILABLE = setOf(INTERNET, USSD, FIND, RINGER, FILES, DEMO, LIVE_ACTIVITY, CALL_AUDIO,
-        OTP_COPY, SIM_LABELS, LINK_HEALTH, RENEWAL)
+        OTP_COPY, SIM_LABELS, LINK_HEALTH, RENEWAL,
+        BATTERY_ALERTS, FAR_AWAY_ALERT, NIGHT_RULE, SIM_RINGTONES, QUICK_REPLIES)
 }
 
 /**

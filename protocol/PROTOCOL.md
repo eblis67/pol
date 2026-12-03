@@ -203,6 +203,7 @@ numbers are as stored on the Android phone.
 | `call.mute` | C→P | `{on}` |
 | `call.dtmf` | C→P | `{cid, d}` (`0-9 * #`) |
 | `call.dial` | C→P | `{num, sub?}` → `call.dialed` `{ok, err?}` |
+| `call.respond` | C→P | `{cid, text}` → `call.responded` `{ok, err?}`: decline the ringing call and text the caller `text` from the SIM the call arrived on (the panel's `quickReplies` feature, §5.4; refused while that switch is off). If the call is no longer ringing it is not ended — the text is still sent, so a reply chosen just after declining still reaches the caller |
 | `call.take` | C→P | `{cid}`: move the call's audio to this client (see §5.1) |
 | `audio.start` | P→C | `{codec: "opus"\|"pcmu", rate, ms, up, bitrate?}` (`bitrate`: what the Android phone encodes at; the client uses it for the uplink) |
 | `audio.stop` | P→C | `{}` |
@@ -329,6 +330,17 @@ Feature ids: `internet` (internet sharing: hotspot, Bluetooth tethering and the 
 `ussd` (carrier codes), `find` (find my phone), `ringer` (ringer mode from a client), `files` (Wi-Fi file
 transfer), `liveActivity` (connection-status Live Activity), `demo` (demo mode). The last three arrive with
 later builds; a phone keeps ids it does not know, so they survive a round trip through an older build.
+
+Later builds add `callAudio` (call-audio methods), `otpCopy` (one-time code copy), `simLabels` (SIM names),
+`linkHealth` (link health), `renewal` (renewal reminder) and, in 1.4, five more: `batteryAlerts` (the iPhone
+is told when this phone's battery runs low or finishes charging; judged on the client from the `status`
+stream, so this phone does nothing extra), `farAwayAlert` (one notification on the iPhone when the link is
+unexpectedly lost), `nightRule` (at night only Favourites ring on the iPhone; other calls are not reported
+to CallKit there, so they ring on here and land in Recents as missed), `simRingtones` (a call arriving on a
+SIM rings with that SIM's own tone on the iPhone) and `quickReplies` (ready-made texts when declining a call;
+the client sends `call.respond` and this phone texts the caller — refused while the switch is off). The
+1.4 features' own settings (thresholds, times, tones, texts) live on the iPhone that runs them; only the
+switches travel.
 
 **Every feature is off by default.** A feature that is off is not shown in the apps and does not run: with
 `internet` off the sharing proxy is not started at all and `net.set` for `hotspot` / `bt` / `share` is refused

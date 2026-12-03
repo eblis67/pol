@@ -170,6 +170,11 @@
     <string name="feature_simlabels">نام سیم‌کارت‌ها</string>
     <string name="feature_linkhealth">سلامت اتصال</string>
     <string name="feature_renewal">یادآور تمدید</string>
+    <string name="feature_battery">هشدار باتری</string>
+    <string name="feature_faraway">هشدار دور شدن</string>
+    <string name="feature_night">قانون شبانه</string>
+    <string name="feature_ringtones">زنگ هر سیم‌کارت</string>
+    <string name="feature_quickreplies">پاسخ‌های آماده</string>
     <string name="tab_badge">%1$s، %2$d مورد جدید</string>
     <string name="tab_contacts">مخاطبین</string>
     <string name="tab_keypad">صفحه‌کلید</string>

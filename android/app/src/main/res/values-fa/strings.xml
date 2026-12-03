@@ -107,6 +107,11 @@
     <string name="feature_simlabels">نام سیم‌کارت‌ها</string>
     <string name="feature_linkhealth">سلامت اتصال</string>
     <string name="feature_renewal">یادآور تمدید</string>
+    <string name="feature_battery">هشدار باتری</string>
+    <string name="feature_faraway">هشدار دور شدن</string>
+    <string name="feature_night">قانون شبانه</string>
+    <string name="feature_ringtones">زنگ هر سیم‌کارت</string>
+    <string name="feature_quickreplies">پاسخ‌های آماده</string>
     <string name="section_linkhealth">سلامت اتصال</string>
     <string name="health_heard">آخرین پاسخ گوشی وصل: %1$s</string>
     <string name="health_now">همین حالا</string>
