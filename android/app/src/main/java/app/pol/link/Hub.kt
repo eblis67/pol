@@ -1231,6 +1231,8 @@ class Hub(private val app: PolApp) : ConnectionListener {
         private val DEAD_FRAME_MS = 60_000L
         private var savedVolume = -1
         @Volatile private var volumeRaisedSaid = false
+        /** The user's ring level while [quietLocalRinger] holds it at 0 for a bridged ring (-1: not held). */
+        private var savedRingVolume = -1
         /** When the client with the call's audio lost its link (elapsed ms; 0: it has one), see AudioOwner.holdForReconnect. */
         @Volatile private var targetLostAt = 0L
         private var lastNoHelperLog = 0L
@@ -1630,6 +1632,7 @@ class Hub(private val app: PolApp) : ConnectionListener {
 
         private fun reconcileLocked() {
             updateOwnerLocked()
+            quietLocalRinger()
             val o = owner
             val changed = o !== announcedOwner
             announcedOwner = o
@@ -1807,6 +1810,40 @@ class Hub(private val app: PolApp) : ConnectionListener {
                 if (CallRegistry.mute(true)) { telecomMutedByUs = true; Log.i(TAG, "Android phone mic muted through Telecom for bridged call") }
             } else if (!want && telecomMutedByUs) {
                 if (!CallRegistry.isMuted() || CallRegistry.mute(false)) { telecomMutedByUs = false; Log.i(TAG, "Android phone mic unmuted through Telecom") }
+            }
+        }
+
+        /**
+         * While an incoming call rings on a connected client, the Android phone itself stays silent: the client
+         * is the phone that rings, and this phone's own ringtone is local sound the owner never asked it to make
+         * (2026-12-03, the owner's request alongside the bridged-call mic mute). The ring stream goes to 0 for
+         * exactly the ring's duration, checked on this same 1 s reconcile, and the user's level comes back the
+         * moment the ring ends — answered (on either phone), declined, or the client went away, in which case
+         * this phone rings again so the call is not missed. A call no client is connected for rings on this
+         * phone exactly as before, and nothing here touches the call's own audio.
+         */
+        private fun quietLocalRinger() {
+            val ringing = CallRegistry.list().any {
+                it.state == "ringing" && it.dir == "in" && !CallRegistry.isTestCall(app, it.cid)
+            }
+            val bridged = ringing && targets(real = true).isNotEmpty()
+            try {
+                val s = android.media.AudioManager.STREAM_RING
+                if (bridged) {
+                    val now = am.getStreamVolume(s)
+                    if (savedRingVolume < 0) {
+                        savedRingVolume = now
+                        if (now > 0) {
+                            am.setStreamVolume(s, 0, 0)
+                            LinkLog.add("call audio: the incoming call rings on the client: the phone's own ringtone is silenced while it rings there")
+                        }
+                    } else if (now > 0) am.setStreamVolume(s, 0, 0)
+                } else if (savedRingVolume >= 0) {
+                    am.setStreamVolume(s, savedRingVolume, 0)
+                    savedRingVolume = -1
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "ring volume change refused: ${t.message}")
             }
         }
 

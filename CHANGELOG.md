@@ -13,6 +13,14 @@
   and still watched by the in-call uplink check, which undoes the mute (and remembers) if
   the far end ever stops hearing the iPhone. Android hub only; the iPhone app carries no
   change beyond the version.
+- **The hub stays silent while a call rings on the iPhone** — an incoming call that a connected
+  client is ringing for no longer also rings out loud on the Android phone itself: its ringtone
+  volume is held at zero for exactly the ring's duration and the user's level comes back the
+  moment the ring ends (answered on either phone, declined, or the client disconnected — then
+  the phone rings again so the call is not missed). A call no client is connected for rings on
+  the phone exactly as before. Together with the bridged-call mic mute above and the call volume
+  already held at its minimum during bridged calls, the hub now adds no sound of its own to a
+  bridged call: the only voice the far end hears is the client's.
 
 ## 1.2.2 — 2026-12-01
 
