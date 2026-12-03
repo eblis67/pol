@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.2.5 — 2026-12-03
+
 - **The Dynamic Island pill is as tight as iOS allows** — 1.2.4's side-by-side SIMs kept
   their network labels, and the owner found the pill stretched, the battery far from the
   SIMs («نوار ابزار کشیده شده»). The two labels were about half the leading side's width,
