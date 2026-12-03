@@ -54,11 +54,14 @@ struct PolWidgetView: View {
     let entry: Entry
 
     var body: some View {
-        if let s = entry.state {
-            content(s)
-        } else {
-            placeholder
+        Group {
+            if let s = entry.state {
+                content(s)
+            } else {
+                placeholder
+            }
         }
+        .widgetBackground()
     }
 
     private var placeholder: some View {
@@ -168,6 +171,24 @@ struct PolWidgetView: View {
         f.timeStyle = .short
         f.dateStyle = .none
         return f.string(from: d)
+    }
+}
+
+private extension View {
+    /// The entry view's background, in the form each iOS requires. From iOS 17 a
+    /// home-screen widget that has not adopted the container-background API is not
+    /// rendered at all — the system shows a "Please adopt containerBackground API"
+    /// placeholder in its place (that is how 1.4.0's widget appeared) — so the system
+    /// background is provided through it, for the facts and the placeholder alike;
+    /// iOS 16 takes the same colour through the ordinary background modifier.
+    @ViewBuilder func widgetBackground() -> some View {
+        if #available(iOS 17.0, *) {
+            containerBackground(for: .widget) {
+                Color(.systemBackground)
+            }
+        } else {
+            background(Color(.systemBackground))
+        }
     }
 }
 

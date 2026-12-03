@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Widget fix** — the home-screen widget added in 1.4.0 never rendered: on
+  iOS 17 and later a widget that has not adopted the container-background API
+  is replaced by the system's "Please adopt containerBackground API"
+  placeholder. The widget's entry view now provides the system background
+  through that API (the same colour through the ordinary background modifier
+  on iOS 16), so its battery, SIM and link facts — and its not-paired
+  placeholder — show as intended.
+
 ## 1.4.0 — 2026-12-03
 
 The owner approved all six («همشو»): five new panel switches — **Battery alerts**,
