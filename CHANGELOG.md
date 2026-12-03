@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **The Dynamic Island shows the network labels again** — 1.2.5 narrowed the pill by
+  dropping the two SIMs' network labels; the owner wants them shown («نوشته های lte یا ۳g
+  یا ۴g هم باشه»), so each SIM once again sits in the compact island beside the other
+  with its bars and its label, as in 1.2.4, keeping only 1.2.5's tightened spacing. The
+  label is whatever network that SIM is on at the time — 5G, LTE, 3G — read live from
+  the Android phone, never a fixed string; the pill is wider again, and that trade is
+  his call. iPhone only; the Android apps carry no change beyond the shared version
+  number.
+
 ## 1.2.5 — 2026-12-03
 
 - **The Dynamic Island pill is as tight as iOS allows** — 1.2.4's side-by-side SIMs kept
