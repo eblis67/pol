@@ -653,11 +653,13 @@ final class AppModel {
 
     func addContact(name: String, phones: [Phone], emails: [String]) {
         guard !demoGuard() else { return }
+        contactWriteWasDelete = false
         link.send(MsgType.contactAdd, ContactAdd(name: name, phones: phones, emails: emails), expectReply: true)
     }
 
     func updateContact(id: Int64, name: String, phones: [Phone], emails: [String]) {
         guard !demoGuard() else { return }
+        contactWriteWasDelete = false
         // Show the edit at once; the Android phone's answer (and the re-sync it triggers) settles it.
         if let i = data.contacts.firstIndex(where: { $0.id == id }) {
             data.contacts[i].name = name; data.contacts[i].phones = phones; data.contacts[i].emails = emails
@@ -666,9 +668,21 @@ final class AppModel {
         link.send(MsgType.contactUpdate, ContactUpdate(id: id, name: name, phones: phones, emails: emails), expectReply: true)
     }
 
+    /// Deletes the contact on the Android phone (gone here at once; the phone's answer re-syncs).
+    func deleteContact(id: Int64) {
+        guard !demoGuard() else { return }
+        contactWriteWasDelete = true
+        if let i = data.contacts.firstIndex(where: { $0.id == id }) {
+            data.contacts.remove(at: i)
+            rebuildIndex()
+        }
+        link.send(MsgType.contactDelete, ContactDelete(id: id), expectReply: true)
+    }
+
     /// Favourites: star / unstar on the Android phone (shown at once; the phone's answer re-syncs contacts).
     func setStarred(_ id: Int64, _ on: Bool) {
         guard requireLink() else { return }
+        contactWriteWasDelete = false
         if let i = data.contacts.firstIndex(where: { $0.id == id }) { data.contacts[i].starred = on }
         link.send(MsgType.contactStar, ContactStar(id: id, on: on), expectReply: true)
     }
@@ -994,7 +1008,10 @@ final class AppModel {
                 }
             case MsgType.contactResult:
                 let r = try Control.body(ContactResult.self, from: payload)
-                if !r.ok { lastError = r.err.map { String(localized: "Contact not saved") + ": " + $0 } ?? String(localized: "Contact not saved") }
+                if !r.ok {
+                    let what = contactWriteWasDelete ? String(localized: "Contact not deleted") : String(localized: "Contact not saved")
+                    lastError = r.err.map { what + ": " + $0 } ?? what
+                }
                 // Saved or not, fetch the Android phone's version so both sides agree again.
                 requestSync()
             case MsgType.callsBatch:
@@ -1098,6 +1115,8 @@ final class AppModel {
     }
 
     @PerceptionIgnored private var contactsPageStart = true
+    /// Whether the contact write in flight is a delete (its refusal is worded differently).
+    @PerceptionIgnored private var contactWriteWasDelete = false
     /// sync.ids pages collected until the last one (ranges stay sorted: pages come in order).
     @PerceptionIgnored private var pendingIds = SyncIds(sms: [], calls: [])
     @PerceptionIgnored private var incomingContacts: [Contact] = []

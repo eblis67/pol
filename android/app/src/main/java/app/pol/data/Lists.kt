@@ -75,6 +75,23 @@ class Lists(private val ctx: Context) {
         return where
     }
 
+    private var observer: android.database.ContentObserver? = null
+
+    /** Tells [onChange] when Android's block list changes — blocked or unblocked here or in any other
+     *  app — so connected clients can be told (see Hub). Silently skipped when the list is not readable. */
+    fun observe(onChange: () -> Unit) {
+        if (observer != null) return
+        val o = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { runCatching { onChange() } }
+        }
+        try {
+            ctx.contentResolver.registerContentObserver(BlockedNumbers.CONTENT_URI, true, o)
+            observer = o
+        } catch (t: Throwable) {
+            Log.w(TAG, "block list not observable: ${t.message}")
+        }
+    }
+
     private fun own(): List<String> = try {
         val a = JSONArray(prefs.getString("blocked", "[]"))
         (0 until a.length()).map { a.getString(it) }

@@ -110,8 +110,40 @@ class ContactsRepo(private val ctx: Context) {
         return "deleted $n"
     }
 
+    /** Deletes a contact and every raw contact under it. Returns null on success, otherwise the reason. */
+    fun delete(contactId: Long, dryRun: Boolean = false): String? {
+        if (contactId < 0) return "missing contact"
+        if (dryRun) return null
+        val n = try {
+            cr.delete(ContactsContract.Contacts.CONTENT_URI.buildUpon().appendPath(contactId.toString())
+                .appendQueryParameter(ContactsContract.CALLER_IS_SYNCADAPTER, "true").build(), null, null)
+        } catch (t: Throwable) {
+            return t.message ?: "Android refused the delete"
+        }
+        return if (n > 0) null else "contact not found"
+    }
+
+    private var observer: android.database.ContentObserver? = null
+
+    /** Tells [onChange] whenever the contacts store changes — Pol's own writes, a client's write, or an
+     *  edit in any other contacts app — so connected clients can be re-synced (see Hub). */
+    fun observe(onChange: () -> Unit) {
+        if (observer != null) return
+        val o = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { runCatching { onChange() } }
+        }
+        try {
+            cr.registerContentObserver(RawContacts.CONTENT_URI, true, o)
+            cr.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, o)
+            observer = o
+        } catch (t: Throwable) {
+            Log.w(TAG, "contacts not observable: ${t.message}")
+        }
+    }
+
     /** Inserts a device-local contact. Never modifies existing ones. */
-    fun add(name: String, phones: List<PhoneEntry>, emails: List<String>, dryRun: Boolean = false): Long {
+    fun add(name: String, phonesIn: List<PhoneEntry>, emails: List<String>, dryRun: Boolean = false): Long {
+        val phones = phonesIn.map { clean(it) }
         val ops = ArrayList<ContentProviderOperation>()
         ops.add(ContentProviderOperation.newInsert(RawContacts.CONTENT_URI)
             .withValue(RawContacts.ACCOUNT_TYPE, null).withValue(RawContacts.ACCOUNT_NAME, null).build())
@@ -137,8 +169,9 @@ class ContactsRepo(private val ctx: Context) {
      * A contact can be made of several raw contacts (phone, Google, WhatsApp…). Only the writable ones are
      * touched; the new numbers go into the first of them. Returns null on success, otherwise the reason.
      */
-    fun update(contactId: Long, name: String, phones: List<PhoneEntry>, emails: List<String>, dryRun: Boolean = false): String? {
+    fun update(contactId: Long, name: String, phonesIn: List<PhoneEntry>, emails: List<String>, dryRun: Boolean = false): String? {
         if (contactId < 0 || name.isBlank()) return "missing contact or name"
+        val phones = phonesIn.map { clean(it) }
         val raws = ArrayList<Long>()
         cr.query(RawContacts.CONTENT_URI, arrayOf(RawContacts._ID),
             "${RawContacts.CONTACT_ID} = ? AND ${RawContacts.DELETED} = 0 AND ${RawContacts.RAW_CONTACT_IS_READ_ONLY} = 0",
@@ -197,6 +230,20 @@ class ContactsRepo(private val ctx: Context) {
         if (dryRun) return null
         cr.applyBatch(ContactsContract.AUTHORITY, ops)
         return null
+    }
+
+    /**
+     * A number as it should be stored: the SMS composer's cleaning ([normalizeRecipient] — Persian and
+     * Arabic digits become Latin, separators fall away), so a number typed on any phone is stored the
+     * same way. Text the cleaner refuses (letters, e.g. a vanity number) is kept as typed, trimmed.
+     */
+    private fun clean(p: PhoneEntry): PhoneEntry {
+        val n = normalizeRecipient(p.n)
+        return when {
+            n.isEmpty() -> if (p.n == p.n.trim()) p else PhoneEntry(p.n.trim(), p.type, p.label)
+            n == p.n -> p
+            else -> PhoneEntry(n, p.type, p.label)
+        }
     }
 
     /** Name lookup for a number (used for call.state). */

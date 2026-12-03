@@ -31,6 +31,7 @@ class ContractTest {
         "contact.add" to listOf(F("name", K.STR, true), F("phones", K.ARR, true), F("emails", K.ARR)),
         "contact.update" to listOf(F("id", K.INT, true), F("name", K.STR, true), F("phones", K.ARR, true), F("emails", K.ARR)),
         "contact.star" to listOf(F("id", K.INT, true), F("on", K.BOOL, true)),
+        "contact.delete" to listOf(F("id", K.INT, true)),
         "call.answer" to listOf(F("cid", K.STR, true)),
         "call.reject" to listOf(F("cid", K.STR, true)),
         "call.end" to listOf(F("cid", K.STR, true)),

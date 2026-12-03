@@ -153,6 +153,12 @@ class Hub(private val app: PolApp) : ConnectionListener {
     private data class PendingDial(val client: String, val requestId: Int?, val atMs: Long)
     @Volatile private var pendingDial: PendingDial? = null
     private val unreadPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val contactsPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val listsPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** The contacts version every connected client was last brought to (by a sync or a change push). */
+    @Volatile private var lastContactsVersion: String? = null
+    /** The block / mute lists last pushed to clients, so an observer echo of our own write sends nothing. */
+    @Volatile private var lastListsJson: String? = null
     /** The unread key last actually delivered to a client; null means never sent (an empty list's key is
      *  "", which must not look "already sent" - that was the stuck-at-412-unread bug). */
     @Volatile private var lastUnread: String? = null
@@ -286,6 +292,21 @@ class Hub(private val app: PolApp) : ConnectionListener {
         }
         // Signal / network type changes reach the iPhone within ~2 s (several changes at once send one status).
         app.sims.watch { if (radioPushPending.compareAndSet(false, true)) work.schedule({ radioPushPending.set(false); runCatching { pushStatus() } }, 2, TimeUnit.SECONDS) }
+        // Contacts or the block list changed on this phone — by a client, in Pol's own screens, or in
+        // another app: connected clients are brought up to date within ~2 s (changes at once send once).
+        bg { lastContactsVersion = app.contacts.version() }
+        app.contacts.observe {
+            if (contactsPushPending.compareAndSet(false, true)) work.schedule({
+                contactsPushPending.set(false)
+                bg { runCatching { pushContactsToAll() } }
+            }, 2, TimeUnit.SECONDS)
+        }
+        app.lists.observe {
+            if (listsPushPending.compareAndSet(false, true)) work.schedule({
+                listsPushPending.set(false)
+                bg { runCatching { pushListsToAll() } }
+            }, 2, TimeUnit.SECONDS)
+        }
         work.scheduleWithFixedDelay({ runCatching { pushStatus(); watchdog() }.onFailure { Log.e(TAG, "watchdog", it) } }, 60, 60, TimeUnit.SECONDS)
         work.scheduleWithFixedDelay({ runCatching { pushUnread() }; runCatching { retryReadMarks() } }, 60, 60, TimeUnit.SECONDS)
         work.scheduleWithFixedDelay({ runCatching { stallCheck() }; runCatching { livenessCheck() } }, 5, 5, TimeUnit.SECONDS)
@@ -484,12 +505,14 @@ class Hub(private val app: PolApp) : ConnectionListener {
             }
             T.CONTACT_ADD -> bg { addContact(c, m) }
             T.CONTACT_UPDATE -> bg { updateContact(c, m) }
+            T.CONTACT_DELETE -> bg { deleteContact(c, m) }
             // Favourites: star / unstar on the Android phone; the contacts version changes, so every client re-syncs them.
             T.CONTACT_STAR -> bg {
                 val id = m.b.optLong("id", -1); val on = m.b.optBoolean("on")
-                val n = if (id < 0) -1 else app.contacts.setStarred(id, on, dry(c))
+                val refusal = contactsWriteRefusal()
+                val n = if (id < 0 || refusal != null) -1 else app.contacts.setStarred(id, on, dry(c))
                 Log.i(TAG, "contact.star $id=$on -> $n")
-                c.send(Message(T.CONTACT_RESULT, JSONObject().put("ok", n >= 0).put("id", id).apply { if (n < 0) put("err", "Android refused the change") }, re = m.id))
+                c.send(Message(T.CONTACT_RESULT, JSONObject().put("ok", n >= 0).put("id", id).apply { if (n < 0) put("err", refusal ?: "Android refused the change") }, re = m.id))
             }
             T.CALL_ANSWER -> { audio.claim(c, m.b.optString("cid")); CallRegistry.answer(m.b.optString("cid")) }
             // "Move the call here": call audio switches to this client.
@@ -636,12 +659,8 @@ class Hub(private val app: PolApp) : ConnectionListener {
         }
         val version = app.contacts.version()
         if (version != contactsVersion) {
-            val contacts = app.contacts.all()
-            val pages = paginate(contacts, weight) { it.weight() }
-            pages.forEachIndexed { i, p ->
-                c.send(Message(T.CONTACTS_BATCH, JSONObject().put("items", JSONArray(p.map { it.json() }))
-                    .put("more", i < pages.size - 1).put("version", version).put("full", true)))
-            }
+            sendContacts(c, version, weight)
+            lastContactsVersion = version
         }
         // What still exists (rows deleted on the Android phone or by the other client disappear on this client too),
         // and the block / mute lists.
@@ -655,12 +674,54 @@ class Hub(private val app: PolApp) : ConnectionListener {
             if (pages > 1) b.put("more", i < pages - 1)
             c.send(Message(T.SYNC_IDS, b))
         }
-        c.send(Message(T.LISTS, app.lists.json()))
+        val listsJson = app.lists.json()
+        lastListsJson = listsJson.toString()
+        c.send(Message(T.LISTS, listsJson))
         c.send(Message(T.FEATURES_STATE, features.json()))
         app.sms.unreadIds()?.let { c.send(unreadMessage(it)) }
         Log.i(TAG, "sync: ${sms.size} sms, ${calls.size} calls, contacts ${if (version != contactsVersion) "sent" else "unchanged"} " +
             "in ${SystemClock.elapsedRealtime() - t0} ms")
     }
+
+    /** One client's full contacts set, paged like a sync sends it. */
+    private fun sendContacts(c: Connection, version: String, weight: Int = PAGE_WEIGHT) {
+        val contacts = app.contacts.all()
+        val pages = paginate(contacts, weight) { it.weight() }
+        pages.forEachIndexed { i, p ->
+            c.send(Message(T.CONTACTS_BATCH, JSONObject().put("items", JSONArray(p.map { it.json() }))
+                .put("more", i < pages.size - 1).put("version", version).put("full", true)))
+        }
+    }
+
+    /**
+     * The contacts changed on this phone — a client's write, an edit in Pol's own screens, or an edit in
+     * another contacts app: every connected client is brought to the new version, so a change made on
+     * either phone lands on the other without waiting for its next sync.
+     */
+    private fun pushContactsToAll() {
+        val version = app.contacts.version()
+        if (version.isEmpty() || version == lastContactsVersion) return
+        lastContactsVersion = version
+        val ts = targets()
+        if (ts.isEmpty()) return
+        Log.i(TAG, "contacts changed -> pushing to ${ts.size} client(s)")
+        ts.forEach { sendContacts(it, version, if (audio.running) 1500 else PAGE_WEIGHT) }
+    }
+
+    /** A contact change made in Pol's own screens on this phone: connected clients follow at once. */
+    fun notifyContactsChanged() = bg { pushContactsToAll() }
+
+    /** The block / mute lists changed on this phone: every client hears the new lists (unless it just did). */
+    private fun pushListsToAll() {
+        val body = app.lists.json()
+        val s = body.toString()
+        if (s == lastListsJson) return
+        lastListsJson = s
+        broadcast(Message(T.LISTS, body))
+    }
+
+    /** A block / unblock made in Pol's own screens on this phone: connected clients follow at once. */
+    fun notifyListsChanged() = bg { pushListsToAll() }
 
     private var lastCallId = -1L
 
@@ -869,6 +930,7 @@ class Hub(private val app: PolApp) : ConnectionListener {
     /** lists.set {what:"block", num, on} | {what:"mute", thread, on}; every client gets the new lists. */
     private fun setLists(c: Connection, m: Message) {
         val body = applyListsSet(m.b, dry(c))
+        lastListsJson = app.lists.json().toString()
         c.send(Message(T.LISTS, body, re = m.id))
         targets().filter { it !== c }.forEach { it.send(Message(T.LISTS, body)) }
     }
@@ -884,10 +946,17 @@ class Hub(private val app: PolApp) : ConnectionListener {
         return app.lists.json().put("where", where).apply { if (where.startsWith("error")) put("err", where) }
     }
 
+    /** Client-initiated contact writes need the contacts-write permission on this phone. Without it the
+     *  write is refused with words the owner understands — the asking client shows them as they are. */
+    private fun contactsWriteRefusal(): String? =
+        if (app.checkSelfPermission(android.Manifest.permission.WRITE_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED) null
+        else "روی گوشی اندروید به پُل اجازه ویرایش مخاطب‌ها رو بده"
+
     private fun addContact(c: Connection, m: Message) {
         val phones = m.b.optJSONArray("phones")?.let { a -> (0 until a.length()).map { val p = a.getJSONObject(it); PhoneEntry(p.getString("n"), p.optString("type", "mobile"), if (p.has("label")) p.optString("label") else null) } } ?: emptyList()
         val emails = m.b.optJSONArray("emails")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
-        val res = try {
+        val refusal = contactsWriteRefusal()
+        val res = if (refusal != null) JSONObject().put("ok", false).put("err", refusal) else try {
             val id = app.contacts.add(m.b.optString("name"), phones, emails, dry(c))
             JSONObject().put("ok", id != -1L).put("id", id)
         } catch (t: Throwable) {
@@ -899,13 +968,27 @@ class Hub(private val app: PolApp) : ConnectionListener {
     private fun updateContact(c: Connection, m: Message) {
         val phones = m.b.optJSONArray("phones")?.let { a -> (0 until a.length()).map { val p = a.getJSONObject(it); PhoneEntry(p.getString("n"), p.optString("type", "mobile"), if (p.has("label")) p.optString("label") else null) } } ?: emptyList()
         val emails = m.b.optJSONArray("emails")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
-        val res = try {
+        val refusal = contactsWriteRefusal()
+        val res = if (refusal != null) JSONObject().put("ok", false).put("id", m.b.optLong("id", -1)).put("err", refusal) else try {
             val err = app.contacts.update(m.b.optLong("id", -1), m.b.optString("name"), phones, emails, dry(c))
             JSONObject().put("ok", err == null).put("id", m.b.optLong("id", -1)).apply { err?.let { put("err", it) } }
         } catch (t: Throwable) {
             JSONObject().put("ok", false).put("err", t.message ?: t.javaClass.simpleName)
         }
         Log.i(TAG, "contact.update ${m.b.optLong("id", -1)} -> $res")
+        c.send(Message(T.CONTACT_RESULT, res, re = m.id))
+    }
+
+    private fun deleteContact(c: Connection, m: Message) {
+        val id = m.b.optLong("id", -1)
+        val refusal = contactsWriteRefusal()
+        val res = if (refusal != null) JSONObject().put("ok", false).put("id", id).put("err", refusal) else try {
+            val err = app.contacts.delete(id, dry(c))
+            JSONObject().put("ok", err == null).put("id", id).apply { err?.let { put("err", it) } }
+        } catch (t: Throwable) {
+            JSONObject().put("ok", false).put("id", id).put("err", t.message ?: t.javaClass.simpleName)
+        }
+        Log.i(TAG, "contact.delete $id -> $res")
         c.send(Message(T.CONTACT_RESULT, res, re = m.id))
     }
 

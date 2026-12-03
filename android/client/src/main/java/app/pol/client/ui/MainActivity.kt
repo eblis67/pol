@@ -508,7 +508,7 @@ class MainActivity : Activity() {
         val add = iconButton(R.drawable.ic_person_add, getString(R.string.new_contact), R.color.accent) { editContact(null) }
         listScreen(getString(R.string.search), add, Rows(items) { it ->
             if (it is String) label(it.uppercase(), R.color.accent, 12f, bold = true).apply { setPadding(dp(4), dp(12), 0, dp(4)) }
-            else (it as Contact).let { c -> rowView(avatar(c.name, c.photo), (if (c.starred) "★ " else "") + c.name, c.phones.firstOrNull()?.let { p -> app.format(p.n) }, null) }
+            else (it as Contact).let { c -> rowView(avatar(c.name, c.photo), (if (c.starred) "★ " else "") + c.name, c.phones.firstOrNull()?.let { p -> app.format(p.n) + if (c.phones.any { s.isBlocked(it.n) }) " · " + getString(R.string.blocked) else "" }, null) }
         }) { pos -> (items[pos] as? Contact)?.let { contactMenu(it) } }
     }
 

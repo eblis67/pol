@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+- **Contacts are two-way everywhere: create, edit, delete and block on either phone** —
+  the owner asked for all of it («همه چی، ساخت و ویرایش، توی هر کدوم انجام بشه توی اون یکی
+  هم اعمال بشه، مثل بلاک کردن کانتکت»). Creating and editing from the iPhone already
+  wrote through to the Android phone; this release completes the set and makes every
+  screen able to do every part of it:
+  - **Delete from the iPhone** — the contact editor gains a Delete button (with a
+    confirmation); the new `contact.delete` message removes the contact from the
+    Android phone's contacts altogether, and an open contact page closes itself when
+    its contact disappears.
+  - **Pol's own Contacts screen on the Android phone can now edit** — until now it
+    only read. It gains a New contact button, a per-contact menu (call, text, edit,
+    block / unblock, delete) and its own editor for the name and numbers; blocked
+    contacts are marked in its list. The Android client app's contacts list marks
+    blocked contacts too (it could already create, edit and block).
+  - **Blocked contacts are marked on the iPhone** — a red no-entry sign in the
+    contacts list and Favourites, and a Blocked label on the contact page (blocking
+    itself already wrote Android's own block list from either phone).
+  - **Changes made anywhere arrive everywhere** — the Android phone now watches its
+    contacts store and block list: a create, edit, delete or block made in any other
+    contacts app (or in Pol's own screens) is pushed to the connected clients within
+    a couple of seconds, instead of waiting for their next sync.
+  - **Numbers are stored the way the SMS composer cleans them** — a number typed on
+    any phone (Persian or Arabic digits, spaces, dashes) is stored in the same
+    cleaned form on the Android phone.
+  - If the Android phone has not been given permission to edit contacts, a write
+    from a client is refused with the reason in Persian («روی گوشی اندروید به پُل اجازه
+    ویرایش مخاطب‌ها رو بده»), and Pol's Contacts screen on that phone offers the
+    permission itself.
+
 ## 1.2.6 — 2026-12-03
 
 - **The Dynamic Island shows the network labels again** — 1.2.5 narrowed the pill by

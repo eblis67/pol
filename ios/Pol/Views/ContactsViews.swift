@@ -27,6 +27,10 @@ struct ContactsView: View {
                                 Avatar(name: c.name, photo: c.photo, size: 36)
                                 Text(c.name)
                                 if c.starred { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow) }
+                                if c.phones.contains(where: { model.isBlocked($0.n) }) {
+                                    Image(systemName: "nosign").font(.caption2).foregroundStyle(.red)
+                                        .accessibilityLabel(Text("Blocked"))
+                                }
                             }
                         }
                     }
@@ -72,7 +76,13 @@ struct FavouriteRow: View {
         HStack(spacing: 12) {
             Avatar(name: contact.name, photo: contact.photo, size: 36)
             VStack(alignment: .leading, spacing: 1) {
-                Text(contact.name)
+                HStack(spacing: 4) {
+                    Text(contact.name)
+                    if contact.phones.contains(where: { model.isBlocked($0.n) }) {
+                        Image(systemName: "nosign").font(.caption2).foregroundStyle(.red)
+                            .accessibilityLabel(Text("Blocked"))
+                    }
+                }
                 if let p = contact.phones.first {
                     Text(LocalizedStringKey(p.type.capitalized)).font(.caption).foregroundStyle(.secondary)
                 }
@@ -96,6 +106,7 @@ struct FavouriteRow: View {
 
 struct ContactDetailView: View {
     @Environment(\.appModel) private var model
+    @Environment(\.dismiss) private var dismiss
     /// The contact as it was when the row was tapped; the live copy follows edits and re-syncs.
     let original: Contact
     @State private var editing = false
@@ -114,6 +125,9 @@ struct ContactDetailView: View {
                 VStack(spacing: 10) {
                     Avatar(name: contact.name, photo: contact.photo, size: 96)
                     Text(contact.name).font(.title2.weight(.semibold))
+                    if contact.phones.contains(where: { model.isBlocked($0.n) }) {
+                        Label("Blocked", systemImage: "nosign").font(.caption.weight(.semibold)).foregroundStyle(.red)
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
@@ -162,6 +176,10 @@ struct ContactDetailView: View {
             Text("You will not receive phone calls or messages from people on the block list.")
         }
         .modifier(CallSimChooser(number: $callNumber))
+        // Deleted (here, on the Android phone, or from the other client): this page has nothing to show.
+        .onChangeCompat(of: model.data.contacts.map(\.id)) { ids in
+            if !ids.contains(original.id) { dismiss() }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -220,7 +238,8 @@ struct AddContactView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        model.addContact(name: name, phones: phone.isEmpty ? [] : [Phone(n: phone, type: type)],
+                        let n = OTPExtractor.normalizeDigits(phone).trimmingCharacters(in: .whitespaces)
+                        model.addContact(name: name, phones: n.isEmpty ? [] : [Phone(n: n, type: type)],
                                          emails: email.isEmpty ? [] : [email])
                         dismiss()
                     }
@@ -244,6 +263,7 @@ struct EditContactView: View {
     @State private var name = ""
     @State private var phones: [PhoneRow] = []
     @State private var emails: [EmailRow] = []
+    @State private var confirmDelete = false
     private let types = ["mobile", "home", "work", "main", "other"]
 
     /// Picker tag for "keep the custom kind" (never sent: it goes out as type "other" with the label).
@@ -251,8 +271,9 @@ struct EditContactView: View {
 
     /// What the Android phone stores: a kept custom kind is sent with its label; picking a standard kind for a
     /// custom one sends an empty label (clears it); otherwise no label (protocol §5 contact.update).
+    /// A typed number's Persian / Arabic digits become Latin first, as everywhere a number is typed.
     static func phone(from row: PhoneRow) -> Phone {
-        let n = row.number.trimmingCharacters(in: .whitespaces)
+        let n = OTPExtractor.normalizeDigits(row.number).trimmingCharacters(in: .whitespaces)
         if row.type == custom, let label = row.label { return Phone(n: n, type: "other", label: label) }
         return Phone(n: n, type: row.type, label: row.label != nil ? "" : nil)
     }
@@ -294,9 +315,18 @@ struct EditContactView: View {
                     }
                 }
                 Section { Text("Changes are saved on your Android phone.").font(.footnote).foregroundStyle(.secondary) }
+                Section {
+                    Button(role: .destructive) { confirmDelete = true } label: { Text("Delete contact") }
+                        .disabled(!model.linkState.isConnected)
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .keyboardDoneButton()
+            .confirmationDialog("Delete contact", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) { model.deleteContact(id: contact.id); dismiss() }
+            } message: {
+                Text("This contact will be deleted from your Android phone.")
+            }
             .navigationTitle("Edit contact")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -38,7 +38,7 @@ public enum Control {
 public enum MsgType {
     public static let ping = "ping", pong = "pong", status = "status", sync = "sync"
     public static let smsBatch = "sms.batch", smsNew = "sms.new", smsSend = "sms.send", smsRead = "sms.read", smsUnread = "sms.unread", smsResult = "sms.result"
-    public static let contactsBatch = "contacts.batch", contactAdd = "contact.add", contactUpdate = "contact.update", contactStar = "contact.star", contactResult = "contact.result"
+    public static let contactsBatch = "contacts.batch", contactAdd = "contact.add", contactUpdate = "contact.update", contactDelete = "contact.delete", contactStar = "contact.star", contactResult = "contact.result"
     public static let callsBatch = "calls.batch", callState = "call.state", callList = "call.list"
     public static let callAnswer = "call.answer", callReject = "call.reject", callEnd = "call.end"
     public static let callHold = "call.hold", callMute = "call.mute", callDtmf = "call.dtmf"
@@ -378,6 +378,11 @@ public struct ContactUpdate: Codable, Equatable, Sendable {
     public init(id: Int64, name: String, phones: [Phone], emails: [String]) {
         self.id = id; self.name = name; self.phones = phones; self.emails = emails
     }
+}
+/// Deletes a contact from the Android phone's contacts altogether; answered with `contact.result`.
+public struct ContactDelete: Codable, Equatable, Sendable {
+    public var id: Int64
+    public init(id: Int64) { self.id = id }
 }
 public struct ContactResult: Codable, Equatable, Sendable {
     public var ok: Bool; public var id: Int64?; public var err: String?

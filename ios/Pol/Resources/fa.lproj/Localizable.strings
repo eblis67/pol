@@ -14,6 +14,9 @@
 "Connected over %@" = "وصل از طریق %@";
 "Connecting…" = "در حال اتصال…";
 "Contact not saved" = "مخاطب ذخیره نشد";
+"Contact not deleted" = "مخاطب حذف نشد";
+"Delete contact" = "حذف مخاطب";
+"This contact will be deleted from your Android phone." = "این مخاطب از گوشی اندروید شما حذف می‌شود.";
 "Contacts" = "مخاطبین";
 "Copy" = "کپی";
 "Copy code" = "کپی کد";

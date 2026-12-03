@@ -19,7 +19,7 @@ final class ContractTests: XCTestCase {
         "sms.batch": c(SmsBatch.self), "sms.new": c(SmsNew.self), "sms.send": c(SmsSend.self), "sms.read": c(SmsRead.self),
         "sms.unread": c(SmsUnread.self), "sms.result": c(SmsResult.self),
         "contacts.batch": c(ContactsBatch.self), "contact.add": c(ContactAdd.self), "contact.update": c(ContactUpdate.self),
-        "contact.star": c(ContactStar.self), "contact.result": c(ContactResult.self),
+        "contact.delete": c(ContactDelete.self), "contact.star": c(ContactStar.self), "contact.result": c(ContactResult.self),
         "calls.batch": c(CallsBatch.self), "call.state": c(CallInfo.self), "call.list": c(CallList.self),
         "call.answer": c(CallRef.self), "call.reject": c(CallRef.self), "call.end": c(CallRef.self), "call.take": c(CallRef.self),
         "call.hold": c(CallHold.self), "call.mute": c(CallMute.self), "call.dtmf": c(CallDtmf.self),

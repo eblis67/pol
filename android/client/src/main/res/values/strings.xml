@@ -16,6 +16,7 @@
     <string name="helper_why_wifi">No call audio right now: the Android phone is not on Wi-Fi, so it cannot start its audio helper (Wireless debugging needs Wi-Fi). Connect it to Wi-Fi, or set up TCP debugging on it (Setup).</string>
     <string name="helper_needs_wifi">Call audio stops if the Android phone leaves Wi-Fi. To keep it, turn on USB debugging there: Pol › Call audio › Turn on USB debugging.</string>
     <string name="block">Block</string>
+    <string name="blocked">Blocked</string>
     <string name="bt_tethering">Bluetooth tethering</string>
     <string name="call">Call</string>
     <string name="call_active">On call</string>

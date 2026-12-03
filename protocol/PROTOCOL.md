@@ -194,6 +194,7 @@ numbers are as stored on the Android phone.
 | `contact.star` | C→P | `{id, on}`: Favourites (the contact's starred flag) → `contact.result`; the contacts version changes |
 | `contact.add` | C→P | `{name, phones:[{n, type, label?}], emails:[...]}` → `contact.result` `{ok, id?, err?}` (`label`: a custom kind such as "Satellite", stored as Android's custom type) |
 | `contact.update` | C→P | `{id, name, phones:[{n, type, label?}], emails:[...]}`: replaces the contact's name, numbers and e-mail addresses → `contact.result` `{ok, id?, err?}`; the contacts version changes. Per number: a `label` sets the custom kind, `""` clears it (the number takes `type`), no `label` keeps an existing custom kind unless `type` changed (older clients never send labels) |
+| `contact.delete` | C→P | `{id}`: deletes the contact from the Android phone's contacts altogether → `contact.result` `{ok, id?, err?}`; the contacts version changes |
 | `calls.batch` | P→C | `{items:[CallEntry], more}` |
 | `call.state` | P→C | `Call` |
 | `call.list` | P→C | `{calls:[Call]}` (sent after every handshake) |
@@ -274,7 +275,11 @@ state of every call to all clients.
 
 The Android phone is the source of truth. A client asks (`sms.delete`, `calls.delete`, `lists.set`), removes the
 items or updates its lists at once, and the Android phone answers every connected client, so the other client
-follows live (and clears its delivered notifications of deleted or muted conversations). A client that
+follows live (and clears its delivered notifications of deleted or muted conversations). Contacts work the
+same way: `contact.add` / `contact.update` / `contact.delete` / `contact.star` write the Android phone's
+contacts, the answer is `contact.result` to the asker, and the changed contacts version re-syncs every
+client — a change made on either phone (or in another contacts app on the Android phone) lands on all of
+them, last write wins. A client that
 was away learns deletions on its next sync from `sync.ids`: every local row with a positive id outside
 those ranges is gone (local placeholders of texts being sent have negative ids and are kept).
 
