@@ -21,6 +21,14 @@
   the phone exactly as before. Together with the bridged-call mic mute above and the call volume
   already held at its minimum during bridged calls, the hub now adds no sound of its own to a
   bridged call: the only voice the far end hears is the client's.
+- **Fix (iPhone): the SIM chooser now covers every call start** — 1.2.2's chooser missed the
+  Favourites rows in Contacts: tapping one dialled at once on the SIM last used with the number.
+  A favourite's tap now asks which SIM first, like the contact page and Recents already did.
+  The same audit closed the remaining silent starts: a number tapped inside a message (its
+  action sheet and its long-press menu) offers the SIMs inline, and an external dial request
+  confirmed in its alert is followed by the chooser. Screens with their own SIM picker — the
+  keypad, a message thread, the composer — already dialled on the SIM chosen there and are
+  unchanged, as is single-SIM behaviour everywhere (calls dial at once, as before).
 
 ## 1.2.2 — 2026-12-01
 

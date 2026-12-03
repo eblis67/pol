@@ -5,6 +5,8 @@ import PolCore
 struct RootView: View {
     @Environment(\.appModel) private var model
     @Environment(\.router) private var router
+    /// A dial request the user confirmed in its alert, waiting on the which-SIM question (two SIMs only).
+    @State private var simCallNumber: String?
 
     var body: some View { WithPerceptionTracking { bodyContent } }
 
@@ -66,10 +68,17 @@ struct RootView: View {
                     ? (who == nil ? "The call goes through your Android phone." : "\(model.formatted(req.number)) · through your Android phone.")
                     : "The Android phone is not connected. Keep it nearby and open the Link tab, then call from the Keypad."),
                 primaryButton: .default(Text(linked ? "Call" : "Show in Keypad")) {
-                    if linked { model.dial(req.number, sub: nil) } else { router.keypadNumber = req.number }
+                    if linked {
+                        if model.canChooseCallSim {
+                            // The chooser follows the alert's dismissal; presenting both at once loses the chooser.
+                            let n = req.number
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { simCallNumber = n }
+                        } else { model.dial(req.number, sub: nil) }
+                    } else { router.keypadNumber = req.number }
                 },
                 secondaryButton: .cancel { router.keypadNumber = req.number })
         }
+        .modifier(CallSimChooser(number: $simCallNumber))
         .alert(item: $router.pairRequest) { req in
             let name = req.code.deviceName.isEmpty ? String(localized: "the Android phone") : req.code.deviceName
             return Alert(

@@ -57,10 +57,14 @@ struct ContactsView: View {
     }
 }
 
-/// A favourite: tap to call (its first number, on the SIM last used with it), ⓘ for the contact.
+/// A favourite: tap to call its first number — on a two-SIM phone the tap asks which SIM first,
+/// like every other call button (before 1.2.3 it dialled at once on the SIM last used with the
+/// number, the one call-start the 1.2.2 chooser missed); ⓘ for the contact.
 struct FavouriteRow: View {
     @Environment(\.appModel) private var model
     let contact: Contact
+    /// A number waiting on the which-SIM question (two SIMs only; otherwise the tap dials at once).
+    @State private var callNumber: String?
 
     var body: some View { WithPerceptionTracking { bodyContent } }
 
@@ -79,8 +83,11 @@ struct FavouriteRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture {
-            if let p = contact.phones.first { model.dial(p.n, sub: model.preferredSim(for: p.n)) }
+            if let p = contact.phones.first {
+                if model.canChooseCallSim { callNumber = p.n } else { model.dial(p.n, sub: model.preferredSim(for: p.n)) }
+            }
         }
+        .modifier(CallSimChooser(number: $callNumber))
         .swipeActions {
             Button { model.setStarred(contact.id, false) } label: { Label("Remove", systemImage: "star.slash") }.tint(.orange)
         }

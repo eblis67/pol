@@ -435,7 +435,16 @@ struct Bubble: View {
         .confirmationDialog(phone ?? "", isPresented: Binding(get: { phone != nil }, set: { if !$0 { phone = nil } }),
                             titleVisibility: .visible) {
             if let n = phone {
-                Button("Call \(n)") { model.dial(n, sub: model.preferredSim(for: message.addr)) }
+                if model.canChooseCallSim {
+                    // The which-SIM question, asked inside this dialog itself: a second dialog
+                    // presented as this one dismisses would race the dismissal and get lost.
+                    ForEach(model.sims) { sim in
+                        Button { model.dial(n, sub: sim.sub) } label: { Text("Call · \(model.simChoiceLabel(sim))") }
+                    }
+                    Button { model.dial(n, sub: nil) } label: { Text("Call · Default") }
+                } else {
+                    Button("Call \(n)") { model.dial(n, sub: model.preferredSim(for: message.addr)) }
+                }
                 Button("Send message") { Router.shared.compose(to: n) }
                 Button("Copy") { UIPasteboard.general.string = n; model.flash(String(localized: "Copied")) }
             }
@@ -468,7 +477,16 @@ struct Bubble: View {
                 Button { UIPasteboard.general.url = url } label: { Label("Copy link", systemImage: "link") }
                 ShareLink(item: url) { Label("Share link", systemImage: "square.and.arrow.up") }
             case .phone(let n):
-                Button { model.dial(n, sub: model.preferredSim(for: message.addr)) } label: { Label("Call \(n)", systemImage: "phone") }
+                if model.canChooseCallSim {
+                    Menu {
+                        ForEach(model.sims) { sim in
+                            Button { model.dial(n, sub: sim.sub) } label: { Text(verbatim: model.simChoiceLabel(sim)) }
+                        }
+                        Button { model.dial(n, sub: nil) } label: { Text("Default") }
+                    } label: { Label("Call \(n)", systemImage: "phone") }
+                } else {
+                    Button { model.dial(n, sub: model.preferredSim(for: message.addr)) } label: { Label("Call \(n)", systemImage: "phone") }
+                }
                 Button { UIPasteboard.general.string = n } label: { Label("Copy \(n)", systemImage: "doc.on.doc") }
             case .email(let a):
                 Button { UIPasteboard.general.string = a } label: { Label("Copy \(a)", systemImage: "envelope") }
