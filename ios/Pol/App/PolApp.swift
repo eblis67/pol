@@ -143,6 +143,8 @@ struct PolApp: App {
                     let m = AppModel.shared
                     m.calls.checkCallKit()
                     m.requestSync()
+                    // The update check's daily look (it gates itself: switch on, once a day, silent).
+                    m.checkForUpdate(manual: false)
                     // Settle the Lock Screen activity against the model: an update missed while
                     // the app was in the background (or killed) heals here, not whenever the
                     // next status happens to arrive.

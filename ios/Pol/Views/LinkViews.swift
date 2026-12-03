@@ -498,7 +498,8 @@ struct ControlPanelView: View {
 
     /// The 1.4 features whose switch is on: their settings pages are offered below the switches.
     private var configurable: [String] {
-        [Feature.batteryAlerts, Feature.farAwayAlert, Feature.nightRule, Feature.simRingtones, Feature.quickReplies]
+        [Feature.batteryAlerts, Feature.farAwayAlert, Feature.nightRule, Feature.simRingtones, Feature.quickReplies,
+         Feature.updateCheck]
             .filter { model.features.isOn($0) }
     }
 
@@ -508,6 +509,7 @@ struct ControlPanelView: View {
         case Feature.farAwayAlert: FarAwaySettingsView()
         case Feature.nightRule: NightSettingsView()
         case Feature.simRingtones: SimRingtonesView()
+        case Feature.updateCheck: UpdateSettingsView()
         default: QuickRepliesView()
         }
     }
@@ -532,6 +534,7 @@ struct ControlPanelView: View {
         case Feature.nightRule: return "Night rule"
         case Feature.simRingtones: return "SIM ringtones"
         case Feature.quickReplies: return "Quick replies"
+        case Feature.updateCheck: return "Update check"
         default: return "Ringer mode"
         }
     }
@@ -554,6 +557,7 @@ struct ControlPanelView: View {
         case Feature.nightRule: return "moon.fill"
         case Feature.simRingtones: return "music.note"
         case Feature.quickReplies: return "text.bubble"
+        case Feature.updateCheck: return "arrow.down.circle"
         default: return "bell"
         }
     }
@@ -592,6 +596,22 @@ struct ControlPanelView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
+                if let upd = model.availableUpdate {
+                    Group {
+                        if let url = upd.url {
+                            Link(destination: url) {
+                                Label("New version out: Pol \(upd.version)", systemImage: "arrow.down.circle")
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                            }
+                        } else {
+                            Label("New version out: Pol \(upd.version)", systemImage: "arrow.down.circle")
+                                .frame(maxWidth: .infinity, alignment: .center)
+                        }
+                    }
+                    .font(.footnote)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
             }
         }
         .navigationTitle("Control panel")

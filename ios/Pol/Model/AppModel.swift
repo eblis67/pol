@@ -145,6 +145,51 @@ final class AppModel {
     /// The quick replies as offered: the stored list, cleaned, or the defaults.
     var quickReplies: [String] { QuickReplies.effective(quickReplyTexts) }
 
+    // MARK: the update check (1.4.2)
+
+    /// The update check's kept state: when it last ran and what it found. On this iPhone only,
+    /// like the other features' settings — only the switch travels (§5.4).
+    var updateState: UpdateCheck.State = AppModel.loadJSON("updateCheck", .init())
+    /// A check is in flight: the settings page shows it, and a second one is not started.
+    var updateChecking = false
+    @PerceptionIgnored private var updateTask: Task<Void, Never>?
+
+    /// This app's own version — the same Info.plist text the panel's bottom line shows.
+    var ownVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?" }
+
+    /// The update on offer, if the last successful check found one newer than this app.
+    var availableUpdate: (version: String, url: URL?)? {
+        guard let offer = updateState.availableUpdate(current: ownVersion) else { return nil }
+        return (offer.version, offer.url.flatMap(URL.init(string:)))
+    }
+
+    /// Ask GitHub whether a newer Pol is out. Automatic calls are gated to once a day and stay
+    /// silent whatever happens; a manual call (the settings page's button) always runs, and its
+    /// failure is kept for the page to show. Notice only: nothing is downloaded or installed.
+    /// The switch off means this is never called at all — the callers check first, and so does this.
+    func checkForUpdate(manual: Bool) {
+        guard features.isOn(Feature.updateCheck), !updateChecking,
+              !AppModel.demoMode, !AppModel.runningTests, !isDemo else { return }
+        if !manual, !UpdateCheck.shouldCheck(now: Date(), lastCheck: updateState.lastCheck) { return }
+        updateChecking = true
+        updateState.lastCheck = Date()
+        updateState.lastWasManual = manual
+        saveJSON("updateCheck", updateState)
+        updateTask = Task { @MainActor [weak self] in
+            let found = await UpdateFetcher.fetchLatest()
+            guard let self else { return }
+            if let found {
+                updateState.latestVersion = found.version
+                updateState.releaseURL = found.url?.absoluteString
+                updateState.outcome = UpdateCheck.isNewer(found.version, than: ownVersion) ? .updateAvailable : .upToDate
+            } else {
+                updateState.outcome = .failed
+            }
+            saveJSON("updateCheck", updateState)
+            updateChecking = false
+        }
+    }
+
     private static func loadJSON<T: Decodable>(_ key: String, _ fallback: T) -> T {
         guard !demoMode, !runningTests,
               let d = UserDefaults.standard.data(forKey: key),
@@ -359,6 +404,7 @@ final class AppModel {
         if !features.isOn(Feature.batteryAlerts), batteryState.last != nil {
             batteryState = .init(); saveJSON("batteryState", batteryState)
         }
+        if features.isOn(Feature.updateCheck) { checkForUpdate(manual: false) }
         if features.isOn(Feature.demo) { if !isDemo { enterDemo() } }
         else if isDemo { exitDemo() }
         refreshLiveActivity()

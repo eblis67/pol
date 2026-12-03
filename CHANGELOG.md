@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Update check** — a new panel switch («بررسی به‌روزرسانی»), off until switched
+  on, at the end of the panel on both apps. While it is on, an app asks GitHub
+  at most once a day when opened — and whenever the owner taps «بررسی کن» on the
+  feature's settings page — whether a newer Pol has been published, reading the
+  repo's latest published release. If one has, the app only *says* so: «نسخه
+  تازه اومده» under the panel's version line and on the settings page, with a
+  link to that version's release page. A manual check that finds nothing newer
+  confirms «به‌روزی»; one that cannot get through says «بررسی نشد»; a failed
+  automatic check stays silent. Nothing is downloaded or installed — getting
+  the new version stays the owner's usual way. This is Pol's one deliberate use
+  of the internet, and the switch off means no request is ever made: Pol is
+  offline by design, and this check is the single gated exception. The version
+  comparison (numeric, multi-digit safe) and the once-a-day gate are pure and
+  unit-tested in both cores, in the same shape, so the two panels always agree.
+  The check runs on the hub and on the iPhone; the Android client shows the
+  switch like every other and carries its label, but performs no check itself
+  (it has no internet permission, by design).
+
 ## 1.4.1 — 2026-12-03
 
 - **Widget fix** — the home-screen widget added in 1.4.0 never rendered: on

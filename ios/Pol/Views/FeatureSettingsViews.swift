@@ -179,3 +179,43 @@ struct QuickRepliesView: View {
         .navigationTitle("Quick replies")
     }
 }
+
+struct UpdateSettingsView: View {
+    @Environment(\.appModel) private var model
+
+    var body: some View { WithPerceptionTracking { bodyContent } }
+
+    private var bodyContent: some View {
+        Form {
+            if let upd = model.availableUpdate {
+                Section {
+                    if let url = upd.url {
+                        Link(destination: url) {
+                            Label("New version out: Pol \(upd.version)", systemImage: "arrow.down.circle")
+                        }
+                    } else {
+                        Label("New version out: Pol \(upd.version)", systemImage: "arrow.down.circle")
+                    }
+                }
+            }
+            Section {
+                Button {
+                    model.checkForUpdate(manual: true)
+                } label: {
+                    Label("Check now", systemImage: "arrow.down.circle")
+                }
+                .disabled(model.updateChecking)
+                if model.updateChecking {
+                    HStack { ProgressView(); Text("Checking…") }
+                } else if model.updateState.outcome == .upToDate {
+                    Text("Up to date").foregroundStyle(.secondary)
+                } else if model.updateState.outcome == .failed, model.updateState.lastWasManual {
+                    Text("The check did not go through.").foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text("While this is on, Pol asks GitHub at most once a day whether a newer Pol is out, and only tells you here — it never downloads or installs anything. Getting the new version stays the usual way. This is the one thing Pol uses the internet for, and only while this switch is on.")
+            }
+        }
+        .navigationTitle("Update check")
+    }
+}

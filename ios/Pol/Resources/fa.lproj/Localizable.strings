@@ -374,6 +374,12 @@
 "Night rule" = "قانون شبانه";
 "SIM ringtones" = "زنگ هر سیم‌کارت";
 "Quick replies" = "پاسخ‌های آماده";
+"Update check" = "بررسی به‌روزرسانی";
+"Check now" = "بررسی کن";
+"Up to date" = "به‌روزی";
+"The check did not go through." = "بررسی نشد";
+"New version out: Pol %@" = "نسخه تازه اومده: پل %@";
+"While this is on, Pol asks GitHub at most once a day whether a newer Pol is out, and only tells you here — it never downloads or installs anything. Getting the new version stays the usual way. This is the one thing Pol uses the internet for, and only while this switch is on." = "تا وقتی این روشن است، پل حداکثر روزی یک بار از گیتهاب می‌پرسد نسخه تازه‌ای آمده یا نه و فقط همین‌جا خبرت می‌کند — هیچ‌وقت خودش چیزی دانلود یا نصب نمی‌کند. گرفتن نسخه تازه مثل همیشه است. این تنها استفاده پل از اینترنت است، آن هم فقط وقتی این کلید روشن باشد.";
 "Feature settings" = "تنظیمات امکانات";
 "A feature's settings appear here while its switch is on. They are kept on this iPhone only." = "تنظیمات هر امکان تا وقتی کلیدش روشن است اینجاست. این تنظیمات فقط روی همین آیفون می‌مانند.";
 "Pol lost touch with the Android phone" = "ارتباط پل با گوشی اندروید قطع شد";
