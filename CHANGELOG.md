@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.4.2 — 2026-12-04
+
 - **Update check** — a new panel switch («بررسی به‌روزرسانی»), off until switched
   on, at the end of the panel on both apps. While it is on, an app asks GitHub
   at most once a day when opened — and whenever the owner taps «بررسی کن» on the
