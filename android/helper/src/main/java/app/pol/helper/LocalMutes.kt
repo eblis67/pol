@@ -5,11 +5,16 @@ package app.pol.helper
  * of the iPhone while the downlink was fine).
  *
  * The earpiece is always silenced: that never touches the uplink. The phone's own microphone is muted automatically
- * ([autoPlan], the default setting when no redirect mode keeps the mic out, see [MicPath]) only with the vendor's own
- * microphone-source key, never with Android's mic mute: on several audio HALs that also silences the audio injected
- * into the uplink (MediaTek for certain, Qualcomm whenever the injection is not their in-call music use case, and a
- * Galaxy Z Fold 6 with it and Samsung's tx key together, issue #2). With the user's "mute" setting ([manualPlan]) the
- * vendor key where there is one, else Android's mic mute.
+ * ([autoPlan], the default setting when no redirect mode keeps the mic out, see [MicPath]) with the vendor's own
+ * microphone-source key where the vendor has one. Where it has none, Android's mic mute is the automatic layer too,
+ * but only on the HAL classes where that mute leaves the injected voice alone ([CallAudio.Silence.telecomMuteKillsUplink]
+ * is false): on several HALs the mute also silences the audio injected into the uplink (MediaTek for certain,
+ * Qualcomm whenever the injection is not their in-call music use case, and a Galaxy Z Fold 6 with it and Samsung's
+ * tx key together, issue #2), and those classes stay open automatically. Leaving the mic open on the classes where
+ * the mute is safe was its own bug: the phone lies next to its owner, its open microphone hears him (and its own
+ * earpiece), and the far end hears his voice twice — once injected, once through the room, a beat behind (a
+ * Realme C51, Unisoc, 2026-12-03). With the user's "mute" setting ([manualPlan]) the vendor key where there is
+ * one, else Android's mic mute.
  *
  * Every mute is watched during the call ([UplinkCheck]) until a check on this phone model gave an answer: the mute is
  * undone when the iPhone's voice does not reach the call. Where the check cannot see the uplink at all (a blind
@@ -80,14 +85,20 @@ object LocalMutes {
         else Plan(vendorMic = silence.vendorMicKeys, telecomMic = !silence.vendorMicKeys, check = check)
 
     /**
-     * The automatic layer ([MicPath.Setting.AUTO] without a redirect mode): the vendor's microphone-source key, checked
-     * until this phone gave an answer; nothing where the vendor has no such key, where it silenced the uplink, or where
-     * the uplink cannot be checked and the key is not known to keep the injected voice.
+     * The automatic layer ([MicPath.Setting.AUTO] without a redirect mode): the vendor's microphone-source key where
+     * the vendor has one, else Android's mic mute where this phone's HAL class does not take the injected voice with
+     * it ([CallAudio.Silence.telecomMuteKillsUplink]) — either way checked until this phone gave an answer; nothing
+     * where a mute silenced the uplink before, and nothing where the uplink cannot be checked and the mute is not
+     * known to keep the injected voice (a vendor key can be, [CallAudio.Silence.blindSafe]; Android's mute never is,
+     * so an unverifiable phone stays open rather than risk a silent far end on every call).
      */
     fun autoPlan(silence: CallAudio.Silence, memory: Memory?): Plan = when {
-        !silence.vendorMicKeys || memory == Memory.BREAKS_UPLINK -> Plan.NONE
-        memory == Memory.UNVERIFIED && !silence.blindSafe -> Plan.NONE
-        else -> Plan(vendorMic = true, telecomMic = false, check = memory == null)
+        memory == Memory.BREAKS_UPLINK -> Plan.NONE
+        silence.vendorMicKeys -> if (memory == Memory.UNVERIFIED && !silence.blindSafe) Plan.NONE
+            else Plan(vendorMic = true, telecomMic = false, check = memory == null)
+        !silence.telecomMuteKillsUplink && memory != Memory.UNVERIFIED ->
+            Plan(vendorMic = false, telecomMic = true, check = memory == null)
+        else -> Plan.NONE
     }
 
     /** The user's "mute" setting: as [plan], checked until this phone gave an answer that holds for this mute. */

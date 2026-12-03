@@ -701,6 +701,7 @@ object HelperMain {
                 if (mic == MicPath.Setting.AUTO) put("layer", when {
                     g != null && (g.state == RedirectGuard.State.ON || g.state == RedirectGuard.State.WAITING || fallbackPending) -> MicPath.Layer.REDIRECT.wire
                     plan.vendorMic -> MicPath.Layer.VENDOR_MUTE.wire
+                    plan.telecomMic -> MicPath.Layer.TELECOM_MUTE.wire
                     else -> MicPath.Layer.OPEN.wire
                 })
                 if (g != null) {
@@ -745,7 +746,11 @@ object HelperMain {
 
         private fun autoMuteNote(p: LocalMutes.Plan): String = when {
             p.vendorMic -> "the vendor's mic key mutes the mic at its source" + if (p.check) " (uplink checked)" else ""
-            !CallAudio.silence.vendorMicKeys -> "no mic-source key known for this phone (${CallAudio.silence.name.lowercase()}): mic open"
+            p.telecomMic -> "Android's mic mute mutes the phone's mic" + if (p.check) " (uplink checked)" else ""
+            !CallAudio.silence.vendorMicKeys && CallAudio.silence.telecomMuteKillsUplink ->
+                "no mic-source key known for this phone (${CallAudio.silence.name.lowercase()}), and Android's mic mute silences the injected voice there: mic open"
+            !CallAudio.silence.vendorMicKeys ->
+                "no mic-source key known for this phone (${CallAudio.silence.name.lowercase()}), and its uplink cannot be checked: mic open"
             muteMemory == LocalMutes.Memory.BREAKS_UPLINK -> "the vendor's mic key silenced the uplink on this phone before: mic open"
             else -> "the vendor's mic key cannot be checked on this phone and is not known to keep the injected voice: mic open"
         }

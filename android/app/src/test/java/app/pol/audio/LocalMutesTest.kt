@@ -87,15 +87,28 @@ class LocalMutesTest {
         assertEquals("none", LocalMutes.silent(LocalMutes.Plan.NONE, ok = false))
     }
 
-    @Test fun theAutomaticLayerUsesOnlyTheVendorsMicSourceKey() {
-        // Default setting, no redirect mode: the vendor's key, checked while untested; never Android's mic mute.
+    @Test fun theAutomaticLayerMutesWithWhatThePhoneAllows() {
+        // Default setting, no redirect mode: the vendor's key where there is one; where there is none, Android's
+        // mic mute on the HAL classes that keep the injected voice under it; open where that mute would take the
+        // uplink with it, or where a mute broke it before. Every automatic mute is checked while untested.
         for (s in listOf(Silence.SAMSUNG, Silence.MEDIATEK)) {
             val p = LocalMutes.autoPlan(s, null)
             assertTrue("$s", p.vendorMic); assertFalse("$s", p.telecomMic); assertTrue("$s: checked", p.check)
             assertFalse("$s: seen working", LocalMutes.autoPlan(s, Memory.OK).check)
             assertEquals("$s: silenced the uplink before", LocalMutes.Plan.NONE, LocalMutes.autoPlan(s, Memory.BREAKS_UPLINK))
         }
-        for (s in listOf(Silence.SAMSUNG_QUALCOMM, Silence.QUALCOMM, Silence.OTHER)) assertEquals("$s: no key used, open", LocalMutes.Plan.NONE, LocalMutes.autoPlan(s, null))
+        // No vendor key, and Android's mute is a mic-device mute on this class (a Unisoc Realme C51: its mic stayed
+        // open through every bridged call and the far end heard the owner twice, 2026-12-03): muted through
+        // Telecom, checked while untested, trusted once a check saw the uplink work with it.
+        val other = LocalMutes.autoPlan(Silence.OTHER, null)
+        assertFalse("no key of its own", other.vendorMic); assertTrue("Android's mute", other.telecomMic); assertTrue("checked", other.check)
+        val otherOk = LocalMutes.autoPlan(Silence.OTHER, Memory.OK)
+        assertTrue(otherOk.telecomMic); assertFalse("seen working: no check", otherOk.check)
+        assertEquals("a blind check cannot clear Android's mute: open", LocalMutes.Plan.NONE, LocalMutes.autoPlan(Silence.OTHER, Memory.UNVERIFIED))
+        assertEquals(LocalMutes.Plan.NONE, LocalMutes.autoPlan(Silence.OTHER, Memory.BREAKS_UPLINK))
+        // The classes whose Android mute takes the whole uplink stay open automatically; Qualcomm's in-call music
+        // exception (issue #13/#25) is the user's setting only, never the default (see the test above).
+        for (s in listOf(Silence.SAMSUNG_QUALCOMM, Silence.QUALCOMM)) assertEquals("$s: no automatic mute", LocalMutes.Plan.NONE, LocalMutes.autoPlan(s, null))
     }
 
     @Test fun aBlindUplinkKeepsOnlyTheTrustedKey() {
