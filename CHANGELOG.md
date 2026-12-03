@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.3.0 — 2026-12-03
+
 - **The compact island is the old one again** — after the dual-SIM rows of 1.2.3–1.2.6
   the owner's final word was «بساز همون قبلی رو» (build the previous one): the small
   pill once more shows the antenna icon, the featured (default) SIM's signal bars and
