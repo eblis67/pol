@@ -152,6 +152,12 @@ From source: check out a release tag and follow [docs/BUILD.md](docs/BUILD.md).
 The protocol between the phones is specified in
 [protocol/PROTOCOL.md](protocol/PROTOCOL.md).
 
+## قدردانی
+
+پُل بر پایه‌ی پروژه‌ی متن‌باز **[Tether](https://github.com/amirwmr/tether)** ساخته شده است. از سازنده‌ی آن، **amirwmr**، صمیمانه سپاسگزاریم که این پروژه را آزاد و متن‌باز در اختیار همه گذاشت. 🙏
+
+ما آن را به سلیقه‌ی شخصی خودمان ارتقا دادیم و با امکاناتی که می‌خواستیم، منتشرش کردیم.
+
 ## Licence
 
 MIT — see [LICENSE](LICENSE).
