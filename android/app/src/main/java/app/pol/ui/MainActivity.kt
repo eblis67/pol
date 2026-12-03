@@ -265,6 +265,9 @@ class MainActivity : Activity() {
                 setOnCheckedChangeListener { _, on -> Thread { app.hub.setFeature(id, on) }.start() }
             })
         }
+        // This app's own version, quietly at the very bottom of the panel.
+        val appVersion = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+        panel.addView(label("Pol $appVersion", R.color.muted, 12f).apply { textAlignment = View.TEXT_ALIGNMENT_CENTER })
 
         // Link health card: not shown at all while the feature is off in the control panel.
         if (app.hub.features.isOn(Feature.LINK_HEALTH)) renderLinkHealth()

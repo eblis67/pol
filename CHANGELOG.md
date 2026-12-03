@@ -11,6 +11,9 @@
   through that API (the same colour through the ordinary background modifier
   on iOS 16), so its battery, SIM and link facts — and its not-paired
   placeholder — show as intended.
+- **Version in the panel** — both apps now show their own version
+  ("Pol 1.4.1") in small, quiet type at the very bottom of the control
+  panel, as the owner asked.
 
 ## 1.4.0 — 2026-12-03
 

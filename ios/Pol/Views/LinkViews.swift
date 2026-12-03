@@ -490,6 +490,12 @@ struct DeveloperSection: View {
 struct ControlPanelView: View {
     @Environment(\.appModel) private var model
 
+    /// This app's own version, shown quietly at the very bottom of the panel.
+    private var versionLine: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        return "Pol \(v)"
+    }
+
     /// The 1.4 features whose switch is on: their settings pages are offered below the switches.
     private var configurable: [String] {
         [Feature.batteryAlerts, Feature.farAwayAlert, Feature.nightRule, Feature.simRingtones, Feature.quickReplies]
@@ -578,6 +584,14 @@ struct ControlPanelView: View {
                 } footer: {
                     Text("A feature's settings appear here while its switch is on. They are kept on this iPhone only.")
                 }
+            }
+            Section {
+                Text(verbatim: versionLine)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
         }
         .navigationTitle("Control panel")
