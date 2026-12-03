@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.4.1 — 2026-12-03
+
 - **Widget fix** — the home-screen widget added in 1.4.0 never rendered: on
   iOS 17 and later a widget that has not adopted the container-background API
   is replaced by the system's "Please adopt containerBackground API"
