@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The compact island is the old one again** — after the dual-SIM rows of 1.2.3–1.2.6
+  the owner's final word was «بساز همون قبلی رو» (build the previous one): the small
+  pill once more shows the antenna icon, the featured (default) SIM's signal bars and
+  its live network label, and the battery — the pre-1.2.3 presentation he calls
+  prettier. The Lock Screen card and the expanded island are unchanged and still
+  list both SIMs in full.
 - **Contacts are two-way everywhere: create, edit, delete and block on either phone** —
   the owner asked for all of it («همه چی، ساخت و ویرایش، توی هر کدوم انجام بشه توی اون یکی
   هم اعمال بشه، مثل بلاک کردن کانتکت»). Creating and editing from the iPhone already
