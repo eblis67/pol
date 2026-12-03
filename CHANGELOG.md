@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 1.2.3 — 2026-12-03
+
+- **Fix: the far end heard the iPhone's voice twice** — on phones whose audio chip has no
+  microphone key of its own (a Unisoc phone like the Realme C51 is one), a bridged call left
+  the Android phone's own microphone open: the phone lies next to its owner, its mic heard
+  him in the room and fed his voice into the call a second time, a beat behind the injected
+  one. The automatic mic handling now uses Android's own mic mute on those phones too —
+  only where the phone's audio class is known to keep the injected voice under that mute,
+  and still watched by the in-call uplink check, which undoes the mute (and remembers) if
+  the far end ever stops hearing the iPhone. Android hub only; the iPhone app carries no
+  change beyond the version.
+
 ## 1.2.2 — 2026-12-01
 
 - **New (iPhone): choose which SIM carries a call as you place it** — on a phone with two
