@@ -3,6 +3,7 @@ package app.pol.ui
 import android.app.Activity
 import app.pol.core.Feature
 import app.pol.ext.FilesFeature
+import app.pol.ext.UpdateChecker
 import app.pol.ext.digestPicked
 import android.app.AlertDialog
 import android.app.role.RoleManager
@@ -88,6 +89,8 @@ class MainActivity : Activity() {
         super.onResume()
         app.hub.addListener(listener)
         render()
+        // The update check's daily look (it gates itself: switch on, once a day, silent).
+        UpdateChecker.maybeAuto(app) { render() }
         tick()
     }
 
@@ -257,6 +260,7 @@ class MainActivity : Activity() {
                     Feature.NIGHT_RULE -> R.string.feature_night
                     Feature.SIM_RINGTONES -> R.string.feature_ringtones
                     Feature.QUICK_REPLIES -> R.string.feature_quickreplies
+                    Feature.UPDATE_CHECK -> R.string.feature_updatecheck
                     else -> R.string.feature_ringer
                 })
                 textSize = 16f; setTextColor(color(R.color.text))
@@ -274,6 +278,9 @@ class MainActivity : Activity() {
 
         // SIM names card: not shown at all while the feature is off in the control panel.
         if (app.hub.features.isOn(Feature.SIM_LABELS)) renderSimLabels()
+
+        // Update check card: not shown at all while the feature is off in the control panel.
+        if (app.hub.features.isOn(Feature.UPDATE_CHECK)) renderUpdateCheck()
 
         // Share VPN setup card: part of internet sharing — not shown at all while that feature is off.
         if (app.hub.features.isOn(Feature.INTERNET)) renderShare()
@@ -475,6 +482,33 @@ class MainActivity : Activity() {
         health.addView(label(getString(R.string.health_last_drop,
             if (lastDrop > 0) java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(lastDrop))
             else getString(R.string.health_never)), R.color.muted, 13f))
+    }
+
+    /** Update check (panel feature): what the last check found, and a button to check again. */
+    private fun renderUpdateCheck() {
+        val upd = card(getString(R.string.section_updatecheck))
+        val own = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+        val offer = UpdateChecker.available(app, own)
+        val s = UpdateChecker.state(app)
+        when {
+            UpdateChecker.isRunning ->
+                upd.addView(label(getString(R.string.update_checking), R.color.muted, 14f))
+            offer != null -> {
+                upd.addView(label(getString(R.string.update_available, offer.first), R.color.ok, 15f))
+                if (offer.second != null) upd.addView(button(getString(R.string.update_open), secondary = true) {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(offer.second)))
+                })
+            }
+            s.outcome == UpdateChecker.OUTCOME_CURRENT ->
+                upd.addView(label(getString(R.string.update_current), R.color.muted, 14f))
+            s.outcome == UpdateChecker.OUTCOME_FAILED && s.manual ->
+                upd.addView(label(getString(R.string.update_failed), R.color.warn, 14f))
+        }
+        upd.addView(label(getString(R.string.update_note), R.color.muted, 13f))
+        upd.addView(button(getString(R.string.update_check_now)) {
+            UpdateChecker.manual(app) { render() }
+            render()
+        })
     }
 
     /** SIM names (panel feature): one row per SIM with the name the paired phones will show for it. */

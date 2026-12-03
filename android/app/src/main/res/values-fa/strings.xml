@@ -112,6 +112,15 @@
     <string name="feature_night">قانون شبانه</string>
     <string name="feature_ringtones">زنگ هر سیم‌کارت</string>
     <string name="feature_quickreplies">پاسخ‌های آماده</string>
+    <string name="feature_updatecheck">بررسی به‌روزرسانی</string>
+    <string name="section_updatecheck">بررسی به‌روزرسانی</string>
+    <string name="update_available">نسخه %1$s اومده</string>
+    <string name="update_open">دیدن در گیتهاب</string>
+    <string name="update_current">به‌روزی</string>
+    <string name="update_failed">بررسی نشد</string>
+    <string name="update_checking">در حال بررسی…</string>
+    <string name="update_check_now">بررسی کن</string>
+    <string name="update_note">حداکثر روزی یک بار، پل از گیتهاب می‌پرسد نسخه تازه‌ای آمده یا نه و فقط همین‌جا خبر می‌دهد — هیچ‌وقت خودش چیزی دانلود یا نصب نمی‌کند. گرفتن نسخه تازه مثل همیشه است. این تنها استفاده پل از اینترنت است، آن هم فقط وقتی این کلید روشن باشد.</string>
     <string name="section_linkhealth">سلامت اتصال</string>
     <string name="health_heard">آخرین پاسخ گوشی وصل: %1$s</string>
     <string name="health_now">همین حالا</string>

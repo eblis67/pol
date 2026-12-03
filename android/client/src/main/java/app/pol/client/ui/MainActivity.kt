@@ -894,6 +894,7 @@ class MainActivity : Activity() {
                         Feature.NIGHT_RULE -> R.string.feature_night
                         Feature.SIM_RINGTONES -> R.string.feature_ringtones
                         Feature.QUICK_REPLIES -> R.string.feature_quickreplies
+                        Feature.UPDATE_CHECK -> R.string.feature_updatecheck
                         else -> R.string.feature_ringer
                     })
                     textSize = 16f; setTextColor(col(R.color.text)); isChecked = s.features.isOn(id)

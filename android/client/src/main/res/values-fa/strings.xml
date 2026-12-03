@@ -175,6 +175,7 @@
     <string name="feature_night">قانون شبانه</string>
     <string name="feature_ringtones">زنگ هر سیم‌کارت</string>
     <string name="feature_quickreplies">پاسخ‌های آماده</string>
+    <string name="feature_updatecheck">بررسی به‌روزرسانی</string>
     <string name="tab_badge">%1$s، %2$d مورد جدید</string>
     <string name="tab_contacts">مخاطبین</string>
     <string name="tab_keypad">صفحه‌کلید</string>

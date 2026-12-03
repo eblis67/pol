@@ -112,6 +112,15 @@
     <string name="feature_night">Night rule</string>
     <string name="feature_ringtones">SIM ringtones</string>
     <string name="feature_quickreplies">Quick replies</string>
+    <string name="feature_updatecheck">Update check</string>
+    <string name="section_updatecheck">Update check</string>
+    <string name="update_available">Pol %1$s is out</string>
+    <string name="update_open">See it on GitHub</string>
+    <string name="update_current">Pol is up to date</string>
+    <string name="update_failed">The check did not go through</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_check_now">Check now</string>
+    <string name="update_note">At most once a day, Pol asks GitHub whether a newer Pol is out, and only says so here — it never downloads or installs anything. Getting the new version stays the usual way. This is Pol\'s only use of the internet, and only while this switch is on.</string>
     <string name="section_linkhealth">Link health</string>
     <string name="health_heard">Last heard from the linked phone: %1$s</string>
     <string name="health_now">just now</string>
