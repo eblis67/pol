@@ -52,7 +52,7 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
             }
             categories.append(UNNotificationCategory(identifier: Self.quickReplyCategory, actions: actions, intentIdentifiers: []))
         }
-        center.setNotificationCategories(categories)
+        center.setNotificationCategories(Set(categories))
     }
 
     /// The quick replies the post-decline prompt offers (empty: the prompt is not used).
