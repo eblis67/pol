@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.2.6 — 2026-12-03
+
 - **The Dynamic Island shows the network labels again** — 1.2.5 narrowed the pill by
   dropping the two SIMs' network labels; the owner wants them shown («نوشته های lte یا ۳g
   یا ۴g هم باشه»), so each SIM once again sits in the compact island beside the other
