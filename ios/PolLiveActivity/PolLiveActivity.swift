@@ -44,7 +44,7 @@ struct PhoneLiveActivity: Widget {
                     ExpandedBottom(state: context.state, stale: activityIsStale(context))
                 }
             } compactLeading: {
-                HStack(spacing: 3) {
+                HStack(spacing: 2) {
                     // Two SIMs side by side fill the region on their own, so the antenna icon
                     // steps aside for them; it stays beside a single SIM, and returns (slashed)
                     // while the link is down, where CompactSims falls back to the featured SIM.
@@ -63,34 +63,34 @@ struct PhoneLiveActivity: Widget {
     }
 }
 
-/// The SIMs in the compact island. Two SIMs sit side by side in ONE row — bars and network
-/// label each — as the owner asked («کنار هم باشن، نه روی هم»): 1.2.3 stacked them, a row
-/// each, and he sent a screenshot of the pill asking for the row instead. The row is kept
-/// tight, as the compact region is narrow: no SIM name, no carrier, no separate antenna
-/// icon, and a network label shrinks before it could clip. A SIM out of service shows its
-/// empty bars rather than vanish, so the island always says how many SIMs the phone
-/// carries — before 1.2.3 the compact island featured only the default SIM and the second
-/// was invisible here, which is what the owner reported («یه آنتن نشون میده دوتا نیست»).
-/// While the link is down the island falls back to the featured SIM beside the slashed
-/// antenna icon, as before: the final state's facts are stale anyway, and the Lock Screen
-/// card carries them in full.
+/// The SIMs in the compact island. Two SIMs sit side by side in ONE row as the owner asked
+/// («کنار هم باشن، نه روی هم»): 1.2.3 stacked them, a row each, and 1.2.4 put them beside
+/// each other with their network labels — and the pill looked stretched, the battery far
+/// from the SIMs («نوار ابزار کشیده شده»). The two labels were about half the leading
+/// side's width, and every point of content width is a point of pill width, so 1.2.5 shows
+/// the two bar meters alone, with a clear gap between the groups: each SIM keeps its own
+/// meter (an out-of-service SIM shows empty bars rather than vanish, so the island always
+/// says how many SIMs the phone carries — before 1.2.3 the compact island featured only
+/// the default SIM and the second was invisible here, which is what the owner reported:
+/// «یه آنتن نشون میده دوتا نیست») — and the network labels live where there is room for
+/// them, the Lock Screen card and the expanded island. The gap that remains between the
+/// SIMs and the battery is the system's, not ours: the camera housing sits between the
+/// compact island's two regions and iOS sets the pill's minimum width, so no arrangement
+/// of this content can pull the battery up against the bars. While the link is down the
+/// island falls back to the featured SIM beside the slashed antenna icon, as before: the
+/// final state's facts are stale anyway, and the Lock Screen card carries them in full.
 private struct CompactSims: View {
     let state: PhoneLiveState
 
     var body: some View {
         if state.sims.count > 1, state.linked {
-            HStack(spacing: 5) {
+            HStack(spacing: 7) {
                 ForEach(state.sims, id: \.slot) { sim in
-                    HStack(spacing: 2) {
-                        SignalBars(level: sim.hasService ? sim.signal : 0)
-                        if sim.hasService, let net = sim.net {
-                            Text(net).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                        }
-                    }
+                    SignalBars(level: sim.hasService ? sim.signal : 0)
                 }
             }
         } else if let sim = state.featuredSim, sim.hasService {
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 SignalBars(level: sim.signal)
                 if let net = sim.net { Text(net).font(.caption2.weight(.semibold)) }
             }

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **The Dynamic Island pill is as tight as iOS allows** — 1.2.4's side-by-side SIMs kept
+  their network labels, and the owner found the pill stretched, the battery far from the
+  SIMs («نوار ابزار کشیده شده»). The two labels were about half the leading side's width,
+  and every point of content width is a point of pill width, so the compact island now
+  shows the two signal meters alone, side by side with a clear gap between them; the
+  network labels still appear on the Lock Screen card and in the expanded island. The
+  distance that remains is the camera housing between the island's two regions and the
+  system's minimum pill width — no app can narrow those. iPhone only; the Android apps
+  carry no change beyond the shared version number.
+
 ## 1.2.4 — 2026-12-03
 
 - **The Dynamic Island shows both SIMs side by side** — 1.2.3 put a dual-SIM phone's two
