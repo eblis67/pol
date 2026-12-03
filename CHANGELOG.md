@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.3.1 — 2026-12-03
+
 - **"Add to Contacts" wherever a number is not saved yet** — the owner long-pressed a
   recent call from an unsaved number and found no way to save it («توی این صفحه چجوری
   شماره به کانتکت اضافه کنم»). The Recents menu for such a number now offers **Add to
