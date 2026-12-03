@@ -35,6 +35,8 @@ targets:
       # The Live Activity's UI (docs/LIVE-ACTIVITY.md): XcodeGen embeds the extension in the app,
       # and the IPA step copies the whole .app, PlugIns included.
       - target: PolLiveActivity
+      # The home-screen widget (1.4): embedded the same way; it reads the app group below.
+      - target: PolWidget
     configFiles:
       Debug: Config/Pol.xcconfig
       Release: Config/Pol.xcconfig
@@ -49,8 +51,10 @@ targets:
         # Paid-team entitlements: Communication Notifications (sender's picture in notifications) and Default Calling
         # App (com.apple.developer.calling-app, iOS 18.2+: tel: links open this app). tools/reinstall-ios.sh first builds with
         # POL_ENTITLEMENTS=Pol/Resources/Pol.entitlements POL_COMM_NOTIFICATIONS=YES and falls back to
-        # these defaults (no entitlement) when the signing service refuses it.
-        POL_ENTITLEMENTS: ""
+        # these defaults when the signing service refuses it. The default file carries ONLY the app
+        # group (the home-screen widget's shared container, 1.4); the script's fallback passes
+        # POL_ENTITLEMENTS= (empty) explicitly, and a build signed that way simply has no widget data.
+        POL_ENTITLEMENTS: "Pol/Resources/Pol-AppGroups.entitlements"
         POL_COMM_NOTIFICATIONS: "NO"
         CODE_SIGN_ENTITLEMENTS: $(POL_ENTITLEMENTS)
   # The Live Activity widget extension (docs/LIVE-ACTIVITY.md). Live Activities begin at iOS 16.1,
@@ -77,6 +81,31 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(POL_BUNDLE_ID).liveactivity
+  # The home-screen widget (1.4): the Android phone's battery, SIMs and link state, read from
+  # the app group the app writes (PolShared in PolCore). Same 16.1 floor as the Live Activity.
+  # Its entitlements carry the same single app group; sideload signing rewrites group ids to
+  # the signing team's own, for the app and the widget alike.
+  PolWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.1"
+    sources:
+      - path: PolWidget
+    dependencies:
+      - package: PolCore
+        product: PolCore
+    configFiles:
+      Debug: Config/Pol.xcconfig
+      Release: Config/Pol.xcconfig
+    info:
+      path: PolWidget/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(POL_BUNDLE_ID).widget
+        CODE_SIGN_ENTITLEMENTS: PolWidget/PolWidget.entitlements
   PolTests:
     type: bundle.unit-test
     platform: iOS
