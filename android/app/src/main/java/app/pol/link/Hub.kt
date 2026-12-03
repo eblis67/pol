@@ -526,6 +526,32 @@ class Hub(private val app: PolApp) : ConnectionListener {
             // sides and the call stayed live (2026-11-30).
             T.CALL_REJECT -> { if (!CallRegistry.reject(m.b.optString("cid"))) Log.w(TAG, "reject from ${c.name}: no such call ${m.b.optString("cid")}"); bg { broadcastCalls() }; c.send(callListMessage(c)) }
             T.CALL_END -> { if (!CallRegistry.end(m.b.optString("cid"))) Log.w(TAG, "end from ${c.name}: no such call ${m.b.optString("cid")}"); bg { broadcastCalls() }; c.send(callListMessage(c)) }
+            // Decline-with-a-text (1.4, the panel's quickReplies switch): end the ringing call, then
+            // text the caller from the SIM it arrived on — the same SmsRepo.send the default-SMS role's
+            // respond-via-message uses. If the call already ended (the client declined it on its own a
+            // moment earlier, answering from the post-decline prompt), the text still goes: a reply
+            // chosen just after declining must reach the caller. Refused outright while the switch is
+            // off, so nothing can text through this phone uninvited.
+            T.CALL_RESPOND -> bg {
+                val cid = m.b.optString("cid"); val text = m.b.optString("text")
+                val info = CallRegistry.list().firstOrNull { it.cid == cid }
+                val err = when {
+                    !features.isOn(Feature.QUICK_REPLIES) -> "Quick replies are off in the control panel"
+                    cid.isBlank() || text.isBlank() -> "missing call or text"
+                    info == null -> "no such call"
+                    else -> null
+                }
+                if (err != null) {
+                    c.send(Message(T.CALL_RESPONDED, JSONObject().put("ok", false).put("err", err), re = m.id))
+                } else if (info != null) {
+                    val ended = if (info.state == "ringing") CallRegistry.reject(cid) else false
+                    val sendErr = app.sms.send(info.num, text, info.sub, 0, dry(c))
+                    Log.i(TAG, "call.respond $cid: ended=$ended smsErr=$sendErr")
+                    c.send(Message(T.CALL_RESPONDED, JSONObject().put("ok", sendErr == null)
+                        .apply { sendErr?.let { put("err", it) } }, re = m.id))
+                    if (ended) { bg { broadcastCalls() }; c.send(callListMessage(c)) }
+                }
+            }
             T.CALL_HOLD -> CallRegistry.hold(m.b.optString("cid"), m.b.optBoolean("on"))
             T.CALL_MUTE -> if (c === audio.target) audio.uplinkMuted = m.b.optBoolean("on")
             T.CALL_DTMF -> m.b.optString("d").firstOrNull()?.let { CallRegistry.dtmf(m.b.optString("cid"), it) }
