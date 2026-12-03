@@ -2,6 +2,63 @@
 
 ## Unreleased
 
+## 1.4.0 — 2026-12-03
+
+The owner approved all six («همشو»): five new panel switches — **Battery alerts**,
+**Far-away alert**, **Night rule**, **SIM ringtones**, **Quick replies**, all off until
+switched on, Demo still first — and a home-screen widget. A feature's own settings
+(thresholds, times, tones, texts) live on the iPhone, offered in the panel while its
+switch is on; only the switches travel to the Android phone.
+
+- **Battery alerts** — the iPhone watches the Android phone's battery in the status
+  updates it already receives (no Android change was needed) and posts one
+  notification when the battery crosses the owner's low line (20% at first,
+  adjustable 5–50%) and one when a charge reaches 100%. Once per crossing: the low
+  alert re-arms only after the battery has charged back above the line plus a small
+  margin, so a battery hovering at the line stays quiet.
+- **SIM ringtones** — a tone per SIM, chosen on the iPhone. What iOS actually
+  allows: CallKit plays ONE sound for all of an app's incoming calls — the
+  `ringtoneSound` of its provider configuration, naming a file inside the app
+  bundle. Pol therefore points that one setting at the arriving call's SIM tone
+  just before the call is reported, and back to the iPhone's own ringtone for SIMs
+  without a tone. The tones are five of Pol's own bundled sounds (an app cannot
+  use the owner's own ringtone library); if two calls ring at the same time, the
+  last one's tone is the one that plays.
+- **Far-away alert** — if the link drops while it was up (and the drop was not
+  asked for — unpairing never counts), one notification is scheduled the owner's
+  grace minutes later (3 at first, adjustable 1–30) and cancelled if the link
+  returns, so the link's own brief rebuilds stay silent. The honest limit, also
+  written on its settings page: the Android phone switched off at home looks
+  exactly like leaving it behind, so the note only says you *may* be leaving
+  it behind.
+- **Night rule** — 23:00–07:00 at first, editable. In the window, calls from
+  non-Favourites do not ring on the iPhone. CallKit has no silent ring, so such a
+  call is not reported to CallKit at all: it keeps ringing on the Android phone
+  (where it can be answered), a passive note is posted on the iPhone, and if it
+  goes unanswered it lands in Recents through the normal sync, its missed-call
+  note staying silent too. The approximation, stated plainly: a silenced call
+  cannot be answered from the iPhone — only on the Android phone, or by calling
+  back. Favourites ring exactly as always, and a call already ringing when the
+  window starts keeps ringing.
+- **Quick replies** — an editable list of ready texts (his three to start:
+  «الان خودم زنگ می‌زنم»، «در جلسه‌ام، بعداً تماس می‌گیرم»، «لطفاً پیامک بدید»). While a call rings, the
+  iPhone's call screen gains a Message button: choosing a text sends the new
+  `call.respond` — the Android phone ends the call and texts the caller from the
+  SIM the call arrived on (the same send its respond-via-message uses), and
+  refuses while the switch is off. Declining from the system call screen instead
+  posts a notification whose buttons are the first three replies; tapping one
+  texts the caller through the normal send path (that call is already declined).
+- **Home-screen widget** — small and medium: the Android phone's name, battery
+  with a gauge, link state, and its SIMs (carrier, signal, network label), in
+  Persian, following the system light/dark. The app writes the same state the
+  Live Activity renders into the shared app group (`group.app.pol.ios`) whenever
+  it changes; the widget reads it there, and with the link down it keeps the last
+  facts, marked not-linked with their time. This needed one entitlement change:
+  the app's default entitlements now carry that single app group (the paid-team
+  file carries it too). A build signed with no entitlements at all — the local
+  script's last-resort fallback — has no shared container, and its widget shows
+  the placeholder instead.
+
 ## 1.3.1 — 2026-12-03
 
 - **"Add to Contacts" wherever a number is not saved yet** — the owner long-pressed a
