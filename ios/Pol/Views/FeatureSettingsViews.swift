@@ -1,0 +1,181 @@
+import AVFoundation
+import Perception
+import SwiftUI
+@_spi(PolApp) import PolCore
+
+/// Settings pages for the 1.4 features, reached from the control panel while a feature's
+/// switch is on. Everything here is kept on this iPhone only — the switches are all that
+/// travels to the Android phone (§5.4). Each page says plainly what its feature can and
+/// cannot do on iOS; the wording is part of the feature.
+
+struct BatterySettingsView: View {
+    @Environment(\.appModel) private var model
+
+    var body: some View { WithPerceptionTracking { bodyContent } }
+
+    private var bodyContent: some View {
+        Form {
+            Section {
+                Stepper(value: Binding(get: { model.batterySettings.lowThreshold },
+                                       set: { model.batterySettings.lowThreshold = $0; model.saveFeatureSettings() }),
+                        in: 5...50, step: 5) {
+                    LabeledContent("Low battery warning", value: "\(model.batterySettings.lowThreshold)%")
+                }
+                Toggle("Full-charge note", isOn: Binding(get: { model.batterySettings.announceFull },
+                                                         set: { model.batterySettings.announceFull = $0; model.saveFeatureSettings() }))
+            } footer: {
+                Text("Pol watches the Android phone's battery in the updates it already sends, and notes it here when it crosses the line — once per crossing, and again only after it has charged back up.")
+            }
+        }
+        .navigationTitle("Battery alerts")
+    }
+}
+
+struct FarAwaySettingsView: View {
+    @Environment(\.appModel) private var model
+
+    var body: some View { WithPerceptionTracking { bodyContent } }
+
+    private var bodyContent: some View {
+        Form {
+            Section {
+                Stepper(value: Binding(get: { model.farAwayGraceMinutes },
+                                       set: { model.farAwayGraceMinutes = $0; model.saveFeatureSettings() }),
+                        in: FarAwayPolicy.graceRange, step: 1) {
+                    LabeledContent("Wait before warning", value: String(localized: "\(model.farAwayGraceMinutes) min"))
+                }
+            } footer: {
+                Text("If the link to the Android phone drops and stays down this long, Pol notes it here once — reconnecting sooner cancels the note. Pol cannot tell leaving the phone behind from the phone being switched off at home, so the note only says you may be leaving it behind.")
+            }
+        }
+        .navigationTitle("Far-away alert")
+    }
+}
+
+struct NightSettingsView: View {
+    @Environment(\.appModel) private var model
+
+    var body: some View { WithPerceptionTracking { bodyContent } }
+
+    private func date(forMinutes m: Int) -> Date {
+        Calendar.current.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: Date()) ?? Date()
+    }
+
+    private func minutes(of d: Date) -> Int {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+        return (c.hour ?? 0) * 60 + (c.minute ?? 0)
+    }
+
+    private var bodyContent: some View {
+        Form {
+            Section {
+                DatePicker("From", selection: Binding(get: { date(forMinutes: model.nightSettings.startMinutes) },
+                                                      set: { model.nightSettings.startMinutes = minutes(of: $0); model.saveFeatureSettings() }),
+                           displayedComponents: .hourAndMinute)
+                DatePicker("To", selection: Binding(get: { date(forMinutes: model.nightSettings.endMinutes) },
+                                                    set: { model.nightSettings.endMinutes = minutes(of: $0); model.saveFeatureSettings() }),
+                           displayedComponents: .hourAndMinute)
+            } footer: {
+                Text("Between these times, calls from anyone who is not a Favourite do not ring on this iPhone. They keep ringing on the Android phone, a quiet note is posted here, and if they go unanswered they appear in Recents as missed. Favourites ring as always. iOS gives an app no way to ring a call quietly, so Pol does not show these calls to the call screen at all — which also means they cannot be answered from this iPhone, only on the Android phone or by calling back.")
+            }
+        }
+        .navigationTitle("Night rule")
+    }
+}
+
+struct SimRingtonesView: View {
+    @Environment(\.appModel) private var model
+    @State private var player: AVAudioPlayer?
+
+    var body: some View { WithPerceptionTracking { bodyContent } }
+
+    private func toneName(_ id: String) -> LocalizedStringKey {
+        switch id {
+        case "classic": return "Classic"
+        case "chime": return "Chime"
+        case "bells": return "Bells"
+        case "digital": return "Digital"
+        case "melody": return "Melody"
+        default: return "Default"
+        }
+    }
+
+    private var bodyContent: some View {
+        Form {
+            if let sims = model.status?.sims, !sims.isEmpty {
+                ForEach(sims) { sim in
+                    Section {
+                        Picker(selection: Binding(get: { model.simTonePicks[sim.sub] ?? SimRingtones.defaultTone.id },
+                                                  set: { v in
+                                                      if v == SimRingtones.defaultTone.id { model.simTonePicks[sim.sub] = nil }
+                                                      else { model.simTonePicks[sim.sub] = v }
+                                                      model.saveFeatureSettings()
+                                                  })) {
+                            ForEach(SimRingtones.catalogue) { tone in
+                                Text(toneName(tone.id)).tag(tone.id)
+                            }
+                        } label: {
+                            Label(model.simName(sim.sub) ?? (sim.carrier.isEmpty ? sim.name : sim.carrier),
+                                  systemImage: "simcard")
+                        }
+                        if let file = SimRingtones.file(forSub: sim.sub, picks: model.simTonePicks) {
+                            Button { preview(file) } label: { Label("Listen", systemImage: "play.circle") }
+                        }
+                    }
+                }
+            } else {
+                Section {
+                    Text("Link the phones to see the SIMs.")
+                }
+            }
+            Section {
+            } footer: {
+                Text("iOS lets an app name one ringtone for all its calls, so Pol points it at the arriving call's SIM tone just before that call rings. The tones are Pol's own — iOS does not let an app use your own ringtone library. “Default” is your iPhone's own ringtone. If two calls ring at the same time, the last one's tone is the one that plays.")
+            }
+        }
+        .navigationTitle("SIM ringtones")
+    }
+
+    private func preview(_ file: String) {
+        let name = (file as NSString).deletingPathExtension
+        guard let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "Tones")
+            ?? Bundle.main.url(forResource: name, withExtension: "wav") else { return }
+        player = try? AVAudioPlayer(contentsOf: url)
+        player?.play()
+    }
+}
+
+struct QuickRepliesView: View {
+    @Environment(\.appModel) private var model
+    @State private var draft = ""
+
+    var body: some View { WithPerceptionTracking { bodyContent } }
+
+    private var bodyContent: some View {
+        Form {
+            Section {
+                ForEach(model.quickReplyTexts, id: \.self) { text in
+                    Text(text)
+                }
+                .onDelete { idx in
+                    model.quickReplyTexts.remove(atOffsets: idx)
+                    model.saveFeatureSettings()
+                }
+            } footer: {
+                Text("Offered when you decline a call: a Message button in the call screen, and buttons on a note after declining from the lock screen. The Android phone sends the chosen text to the caller from the SIM the call arrived on.")
+            }
+            Section {
+                TextField("New reply", text: $draft)
+                Button("Add") {
+                    let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !t.isEmpty, model.quickReplyTexts.count < QuickReplies.maxCount else { return }
+                    model.quickReplyTexts.append(t)
+                    draft = ""
+                    model.saveFeatureSettings()
+                }
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .navigationTitle("Quick replies")
+    }
+}

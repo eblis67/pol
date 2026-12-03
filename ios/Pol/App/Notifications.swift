@@ -13,6 +13,12 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     static let otpCategory = "SMS_OTP"
     static let copyAction = "COPY_CODE"
     static let replyAction = "REPLY"
+    /// The post-decline prompt's category (1.4): its buttons ARE the quick replies, so it is
+    /// re-registered whenever the list (or its switch) changes. Action ids are `QR_<index>`.
+    static let quickReplyCategory = "QUICK_REPLY"
+    static let quickReplyPrefix = "QR_"
+    /// The replies the prompt's buttons currently send (kept so registration can be rebuilt).
+    private var quickReplyTexts: [String] = []
     /// True in the build variant signed with com.apple.developer.usernotifications.communication
     /// (tools/reinstall-ios.sh tries that first): iOS then shows the sender's picture large on the left with the
     /// app's icon as a small badge, like Messages. Without it iOS always puts the app icon on the left.
@@ -23,17 +29,37 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
 
     func setUp() {
         center.delegate = self
+        registerCategories()
+        // Simulator screenshots (-PolDemoQuiet) must not be covered by the permission alert.
+        if ProcessInfo.processInfo.arguments.contains("-PolDemoQuiet") || AppModel.runningTests { return }
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    /// All categories, rebuilt whenever the quick replies change: `setNotificationCategories`
+    /// replaces the whole set, so the SMS categories are re-registered alongside.
+    private func registerCategories() {
         let reply = UNTextInputNotificationAction(identifier: Self.replyAction, title: String(localized: "Reply"),
                                                   options: [], textInputButtonTitle: String(localized: "Send"),
                                                   textInputPlaceholder: String(localized: "Message"))
         let copy = UNNotificationAction(identifier: Self.copyAction, title: String(localized: "Copy code"), options: [])
-        center.setNotificationCategories([
+        var categories = [
             UNNotificationCategory(identifier: Self.smsCategory, actions: [reply], intentIdentifiers: []),
             UNNotificationCategory(identifier: Self.otpCategory, actions: [copy, reply], intentIdentifiers: []),
-        ])
-        // Simulator screenshots (-PolDemoQuiet) must not be covered by the permission alert.
-        if ProcessInfo.processInfo.arguments.contains("-PolDemoQuiet") || AppModel.runningTests { return }
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        ]
+        if !quickReplyTexts.isEmpty {
+            let actions = quickReplyTexts.prefix(QuickReplies.notificationCount).enumerated().map { i, text in
+                UNNotificationAction(identifier: Self.quickReplyPrefix + String(i), title: text, options: [])
+            }
+            categories.append(UNNotificationCategory(identifier: Self.quickReplyCategory, actions: actions, intentIdentifiers: []))
+        }
+        center.setNotificationCategories(categories)
+    }
+
+    /// The quick replies the post-decline prompt offers (empty: the prompt is not used).
+    func refreshQuickReplyActions(_ replies: [String]) {
+        guard replies != quickReplyTexts else { return }
+        quickReplyTexts = replies
+        registerCategories()
     }
 
     /// Shown as a communication notification, the way Messages does it: the sender's photo (or monogram)
@@ -101,6 +127,59 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         center.add(UNNotificationRequest(identifier: "missed-\(c.id)", content: content, trigger: nil))
     }
 
+    /// The same missed call, but silent: the night rule silenced its ring, so its missed-call
+    /// note must not make the sound the rule exists to spare (1.4).
+    func showMissedCallSilent(_ c: CallEntry, from name: String, sim: String?) {
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "Missed Call")
+        content.body = [name, sim].compactMap { $0 }.joined(separator: " · ")
+        content.interruptionLevel = .passive
+        content.threadIdentifier = "missed-calls"
+        center.add(UNNotificationRequest(identifier: "missed-\(c.id)", content: content, trigger: nil))
+    }
+
+    /// A call the night rule kept from ringing (1.4): noted quietly, without sound or banner
+    /// urgency — it is still ringing on the Android phone and can be answered there.
+    func showSilencedCall(from name: String, sim: String?) {
+        let content = UNMutableNotificationContent()
+        content.title = name
+        content.body = [String(localized: "Silenced by the night rule"), sim].compactMap { $0 }.joined(separator: " · ")
+        content.interruptionLevel = .passive
+        content.threadIdentifier = "missed-calls"
+        center.add(UNNotificationRequest(identifier: "silenced-\(UUID().uuidString)", content: content, trigger: nil))
+    }
+
+    /// Hub battery alerts (1.4): the Android phone's battery, watched from its status stream.
+    func showBatteryLow(level: Int, device: String) {
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "The Android phone's battery is low")
+        content.body = String(localized: "\(device) is at \(level)%.")
+        content.sound = .default
+        center.add(UNNotificationRequest(identifier: "battery-low", content: content, trigger: nil))
+    }
+
+    func showBatteryFull(device: String) {
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "The Android phone is fully charged")
+        content.body = String(localized: "\(device) reached 100%.")
+        content.sound = .default
+        center.add(UNNotificationRequest(identifier: "battery-full", content: content, trigger: nil))
+    }
+
+    /// After a call is declined on this iPhone (1.4): offer the quick replies as buttons.
+    /// Tapping one texts the caller from this iPhone's normal send path (the call is already
+    /// declined; the in-call Message button is the one that goes through `call.respond`).
+    func showQuickReplyPrompt(num: String, name: String, sub: Int?, replies: [String]) {
+        guard !replies.isEmpty, !num.isEmpty else { return }
+        let content = UNMutableNotificationContent()
+        content.title = name
+        content.body = String(localized: "Reply with a text?")
+        content.categoryIdentifier = Self.quickReplyCategory
+        content.userInfo = ["addr": num, "sub": sub ?? -1,
+                            "texts": Array(replies.prefix(QuickReplies.notificationCount))]
+        center.add(UNNotificationRequest(identifier: "quickreply-\(num)", content: content, trigger: nil))
+    }
+
     /// Removes delivered notifications of a conversation (it was read on another device).
     func clearSms(thread: Int64) {
         center.getDeliveredNotifications { [center] list in
@@ -127,6 +206,18 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
         switch response.actionIdentifier {
+        case let action where action.hasPrefix(Self.quickReplyPrefix):
+            let i = Int(action.dropFirst(Self.quickReplyPrefix.count)) ?? -1
+            if let texts = info["texts"] as? [String], texts.indices.contains(i), let addr = info["addr"] as? String {
+                let sub = (info["sub"] as? Int).flatMap { $0 >= 0 ? $0 : nil }
+                let text = texts[i]
+                Task { @MainActor in
+                    AppModel.shared.sendSms(to: addr, body: text, sub: sub)
+                    AppModel.shared.persistNow()
+                    completionHandler()
+                }
+                return
+            }
         case Self.copyAction:
             UIPasteboard.general.string = info["code"] as? String
         case Self.replyAction:

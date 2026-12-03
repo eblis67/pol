@@ -131,6 +131,83 @@ final class AppModel {
         if let d = try? JSONEncoder().encode(features.body) { UserDefaults.standard.set(d, forKey: "features") }
     }
 
+    // MARK: the 1.4 features' own settings
+
+    /// The 1.4 features' settings live on this iPhone only (thresholds, times, tones, texts):
+    /// only the switches travel (§5.4). Stored like the panel state, apart from the snapshot.
+    var batterySettings: BatteryAlertPolicy.Settings = AppModel.loadJSON("batterySettings", .default)
+    private(set) var batteryState: BatteryAlertPolicy.State = AppModel.loadJSON("batteryState", .init())
+    var farAwayGraceMinutes: Int = AppModel.loadJSON("farAwayGrace", FarAwayPolicy.defaultGraceMinutes)
+    var nightSettings: NightRule.Settings = AppModel.loadJSON("nightSettings", .default)
+    var simTonePicks: [Int: String] = AppModel.loadJSON("simTonePicks", [:])
+    var quickReplyTexts: [String] = AppModel.loadJSON("quickReplies", QuickReplies.defaults)
+
+    /// The quick replies as offered: the stored list, cleaned, or the defaults.
+    var quickReplies: [String] { QuickReplies.effective(quickReplyTexts) }
+
+    private static func loadJSON<T: Decodable>(_ key: String, _ fallback: T) -> T {
+        guard !demoMode, !runningTests,
+              let d = UserDefaults.standard.data(forKey: key),
+              let v = try? JSONDecoder().decode(T.self, from: d) else { return fallback }
+        return v
+    }
+
+    private func saveJSON<T: Encodable>(_ key: String, _ v: T) {
+        guard !AppModel.demoMode, !AppModel.runningTests else { return }
+        if let d = try? JSONEncoder().encode(v) { UserDefaults.standard.set(d, forKey: key) }
+    }
+
+    /// A settings page changed something: keep it all, and re-apply what applies live
+    /// (the quick-reply notification buttons carry the current texts).
+    func saveFeatureSettings() {
+        batterySettings = BatteryAlertPolicy.Settings(lowThreshold: batterySettings.lowThreshold,
+                                                      announceFull: batterySettings.announceFull)
+        farAwayGraceMinutes = FarAwayPolicy.clampedGrace(farAwayGraceMinutes)
+        quickReplyTexts = QuickReplies.sanitized(quickReplyTexts)
+        saveJSON("batterySettings", batterySettings)
+        saveJSON("farAwayGrace", farAwayGraceMinutes)
+        saveJSON("nightSettings", nightSettings)
+        saveJSON("simTonePicks", simTonePicks)
+        saveJSON("quickReplies", quickReplyTexts)
+        Notifications.shared.refreshQuickReplyActions(features.isOn(Feature.quickReplies) ? quickReplies : [])
+    }
+
+    /// Favourite (starred) lookup by number, for the night rule: built with the name index.
+    private(set) var starredKeys: Set<String> = []
+    func isFavourite(_ number: String) -> Bool { starredKeys.contains(PhoneNumber.matchKey(number)) }
+
+    /// The night rule's verdict for one incoming call: inside the window, and not a Favourite.
+    func nightSilences(_ c: CallInfo) -> Bool {
+        features.isOn(Feature.nightRule)
+            && NightRule.silences(isFavourite: isFavourite(c.num), at: Date(), settings: nightSettings)
+    }
+
+    /// Numbers the night rule silenced recently (matchKey → when): their missed-call
+    /// notifications stay silent too. In memory only — the missed entry follows within minutes.
+    @PerceptionIgnored private var nightSilencedAt: [String: Date] = [:]
+    func noteNightSilenced(_ number: String) { nightSilencedAt[PhoneNumber.matchKey(number)] = Date() }
+    func wasNightSilenced(_ number: String) -> Bool {
+        guard let t = nightSilencedAt[PhoneNumber.matchKey(number)] else { return false }
+        return Date().timeIntervalSince(t) < 3600
+    }
+
+    /// Set by `unpair()`: the link drop it causes is asked for, never a far-away alert.
+    @PerceptionIgnored private var intentionalDrop = false
+
+    /// Hub battery alerts: judge each status sample; the policy fires once per crossing.
+    private func evaluateBattery(_ st: StatusBody) {
+        guard features.isOn(Feature.batteryAlerts) else { return }
+        let r = BatteryAlertPolicy.evaluate(batteryState, .init(level: st.battery, charging: st.charging),
+                                            settings: batterySettings, initial: batteryState.last == nil)
+        if r.state != batteryState { batteryState = r.state; saveJSON("batteryState", batteryState) }
+        for e in r.events {
+            switch e {
+            case .low: Notifications.shared.showBatteryLow(level: st.battery, device: peerName)
+            case .full: Notifications.shared.showBatteryFull(device: peerName)
+            }
+        }
+    }
+
     /// A switch flipped on this iPhone: shown at once, sent whole; while the link is down it is re-sent
     /// when the Android phone's older state arrives, so the flip still lands (see `featuresState` below).
     func setFeature(_ id: String, _ on: Bool) {
@@ -277,6 +354,11 @@ final class AppModel {
     func applyFeatures() {
         extensions.setEnabled(Ext.files, features.isOn(Feature.files))
         RenewalReminder.refresh(enabled: features.isOn(Feature.renewal))
+        Notifications.shared.refreshQuickReplyActions(features.isOn(Feature.quickReplies) ? quickReplies : [])
+        if !features.isOn(Feature.farAwayAlert) { FarAwayAlert.cancel() }
+        if !features.isOn(Feature.batteryAlerts), batteryState.last != nil {
+            batteryState = .init(); saveJSON("batteryState", batteryState)
+        }
         if features.isOn(Feature.demo) { if !isDemo { enterDemo() } }
         else if isDemo { exitDemo() }
         refreshLiveActivity()
@@ -505,17 +587,19 @@ final class AppModel {
     }
 
     private func rebuildIndex() {
-        var n: [String: String] = [:], p: [String: String] = [:]
+        var n: [String: String] = [:], p: [String: String] = [:], s: Set<String> = []
         for c in data.contacts {
             for ph in c.phones {
                 let k = PhoneNumber.matchKey(ph.n)
                 guard !k.isEmpty else { continue }
                 n[k] = c.name
                 if let photo = c.photo { p[k] = photo }
+                if c.starred { s.insert(k) }
             }
         }
         nameIndex = n
         photoIndex = p
+        starredKeys = s
     }
 
     private func persist() { if !demoActive && !AppModel.runningTests { store.save(data) } }
@@ -555,6 +639,7 @@ final class AppModel {
 
     func unpair() {
         if isDemo { exitDemo() }
+        intentionalDrop = true
         liveActivity.endNow()
         link.unpair()
         data = Snapshot()
@@ -874,6 +959,8 @@ final class AppModel {
             flushOutbox()
             // Paired and linked: ask for the microphone now, not when a call is answered from the lock screen.
             Microphone.askIfNeeded(paired: isPaired, foreground: appActive)
+            FarAwayAlert.cancel()
+            intentionalDrop = false
         }
         if !s.isConnected && wasConnected {
             extensionPort.isUp = false
@@ -888,13 +975,18 @@ final class AppModel {
             // a sent placeholder; an unconfirmed one turns Not Delivered after 2 min, never resent).
             pendingSms = [:]
             syncing = false
+            if FarAwayPolicy.shouldScheduleOnDrop(featureOn: features.isOn(Feature.farAwayAlert),
+                                                  wasConnected: wasConnected, paired: isPaired,
+                                                  intentional: intentionalDrop) {
+                FarAwayAlert.schedule(afterMinutes: farAwayGraceMinutes, device: peerName)
+            }
         }
         refreshLiveActivity()
     }
 
     /// One of the Live Activity's inputs changed (docs/LIVE-ACTIVITY.md): let its controller
     /// re-decide. Cheap when nothing changed — the policy compares states.
-    func refreshLiveActivity() { liveActivity.refresh(from: self) }
+    func refreshLiveActivity() { liveActivity.refresh(from: self); WidgetBridge.refresh(from: self) }
 
     func linkFailed(_ reason: String) {
         AppEvents.shared.add("link failed: \(reason)")
@@ -912,6 +1004,7 @@ final class AppModel {
                 data.lastStatus = try Control.body(StatusBody.self, from: payload)
                 extensions.peerCaps(data.lastStatus?.caps)   // absent (older Android builds): no extensions
                 refreshLiveActivity()
+                if let st = data.lastStatus { evaluateBattery(st) }
             case MsgType.smsBatch:
                 let b = try Control.body(SmsBatch.self, from: payload)
                 let recent = Int64(Date().addingTimeInterval(-6 * 3600).timeIntervalSince1970 * 1000)
@@ -1032,7 +1125,11 @@ final class AppModel {
                 let known = data.recents.map(\.id).max() ?? 0
                 let fresh = Int64(Date().addingTimeInterval(-600).timeIntervalSince1970 * 1000)
                 for c in items where (c.type == 3) && c.id > known && c.date > fresh && !isBlocked(c.num) && !data.recents.isEmpty && !firstCallSync {
-                    Notifications.shared.showMissedCall(c, from: c.name ?? displayName(c.num), sim: simName(c.sub))
+                    if wasNightSilenced(c.num) {
+                        Notifications.shared.showMissedCallSilent(c, from: c.name ?? displayName(c.num), sim: simName(c.sub))
+                    } else {
+                        Notifications.shared.showMissedCall(c, from: c.name ?? displayName(c.num), sim: simName(c.sub))
+                    }
                 }
                 var byId = Dictionary(uniqueKeysWithValues: data.recents.map { ($0.id, $0) })
                 for c in items { byId[c.id] = c }
@@ -1070,6 +1167,9 @@ final class AppModel {
                 let r = try Control.body(OkResult.self, from: payload)
                 if !r.ok { calls.dialFailed(r.err ?? "") ; lastError = String(localized: "Call failed") + (r.err.map { ": \($0)" } ?? "") }
                 else { calls.dialAccepted() }
+            case MsgType.callResponded:
+                let r = try Control.body(OkResult.self, from: payload)
+                if !r.ok { lastError = String(localized: "The text was not sent") + (r.err.map { ": \($0)" } ?? "") }
             case MsgType.audioStart:
                 audio.configure(try Control.body(AudioStart.self, from: payload))
             case MsgType.audioStop:

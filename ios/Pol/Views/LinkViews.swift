@@ -490,6 +490,22 @@ struct DeveloperSection: View {
 struct ControlPanelView: View {
     @Environment(\.appModel) private var model
 
+    /// The 1.4 features whose switch is on: their settings pages are offered below the switches.
+    private var configurable: [String] {
+        [Feature.batteryAlerts, Feature.farAwayAlert, Feature.nightRule, Feature.simRingtones, Feature.quickReplies]
+            .filter { model.features.isOn($0) }
+    }
+
+    @ViewBuilder private func settingsView(_ id: String) -> some View {
+        switch id {
+        case Feature.batteryAlerts: BatterySettingsView()
+        case Feature.farAwayAlert: FarAwaySettingsView()
+        case Feature.nightRule: NightSettingsView()
+        case Feature.simRingtones: SimRingtonesView()
+        default: QuickRepliesView()
+        }
+    }
+
     var body: some View { WithPerceptionTracking { bodyContent } }
 
     private func title(_ id: String) -> LocalizedStringKey {
@@ -505,6 +521,11 @@ struct ControlPanelView: View {
         case Feature.simLabels: return "SIM names"
         case Feature.linkHealth: return "Link health"
         case Feature.renewal: return "Renewal reminder"
+        case Feature.batteryAlerts: return "Battery alerts"
+        case Feature.farAwayAlert: return "Far-away alert"
+        case Feature.nightRule: return "Night rule"
+        case Feature.simRingtones: return "SIM ringtones"
+        case Feature.quickReplies: return "Quick replies"
         default: return "Ringer mode"
         }
     }
@@ -522,6 +543,11 @@ struct ControlPanelView: View {
         case Feature.simLabels: return "simcard"
         case Feature.linkHealth: return "heart.text.square"
         case Feature.renewal: return "calendar.badge.clock"
+        case Feature.batteryAlerts: return "bolt.circle"
+        case Feature.farAwayAlert: return "location.slash"
+        case Feature.nightRule: return "moon.fill"
+        case Feature.simRingtones: return "music.note"
+        case Feature.quickReplies: return "text.bubble"
         default: return "bell"
         }
     }
@@ -537,6 +563,21 @@ struct ControlPanelView: View {
                 }
             } footer: {
                 Text("Features are off until you switch them on. A switch applies on both phones; while the phones are not linked, it applies when they link again.")
+            }
+            if !configurable.isEmpty {
+                Section {
+                    ForEach(configurable, id: \.self) { id in
+                        NavigationLink {
+                            settingsView(id)
+                        } label: {
+                            Label(title(id), systemImage: icon(id))
+                        }
+                    }
+                } header: {
+                    Text("Feature settings")
+                } footer: {
+                    Text("A feature's settings appear here while its switch is on. They are kept on this iPhone only.")
+                }
             }
         }
         .navigationTitle("Control panel")

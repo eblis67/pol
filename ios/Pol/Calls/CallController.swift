@@ -63,6 +63,13 @@ final class CallController: NSObject {
     private var pendingNumber = "", cancelledNumber = ""
     /// Holds we asked for ourselves (a hold done on the Android phone is mirrored into CallKit instead).
     private var holdRequested = Set<UUID>()
+    /// Calls the night rule kept off CallKit (1.4), by Android phone call id.
+    private var nightSilenced = Set<String>()
+    /// Calls declined with a chosen text (1.4): the post-decline prompt must not follow them.
+    private var replySent = Set<String>()
+    /// The ringtone file the provider configuration currently names (per-SIM ringtones, 1.4).
+    private var toneApplied = false
+    private var currentToneFile: String?
     private var dialWatchdog: Task<Void, Never>?
 
     init(model: AppModel) {
@@ -296,6 +303,12 @@ final class CallController: NSObject {
             armEndTimer(c.cid, ringing: c.state == "ringing")
             return
         }
+        if nightSilenced.contains(c.cid) {
+            // A call the night rule kept off CallKit: while it rings there is nothing to do.
+            // Answered on the Android phone it falls through and is shown as a started call;
+            // ended, it is forgotten here — its missed entry arrives with the Recents sync.
+            if c.isEnded || c.state != "ringing" { nightSilenced.remove(c.cid) } else { return }
+        }
         let prev = lastState[c.cid]
         lastState[c.cid] = c.isEnded ? nil : c.state
         let handle = CXHandle(type: .phoneNumber, value: c.num)
@@ -332,6 +345,16 @@ final class CallController: NSObject {
 
         if uuids[c.cid] == nil {
             if c.isIncoming && c.state == "ringing" {
+                if model.nightSilences(c) {
+                    // The night rule (1.4): CallKit has no silent ring, so the call is not
+                    // reported to it at all. It keeps ringing on the Android phone (where it
+                    // can be answered), a quiet note is posted here, and if it goes unanswered
+                    // it lands in Recents as a missed call through the normal sync.
+                    nightSilenced.insert(c.cid)
+                    model.noteNightSilenced(c.num)
+                    Notifications.shared.showSilencedCall(from: name ?? model.formatted(c.num), sim: model.simName(c.sub))
+                    return
+                }
                 // Report to CallKit before anything else: this is what makes the iPhone ring.
                 let uuid = UUID()
                 bind(c.cid, uuid)
@@ -344,6 +367,7 @@ final class CallController: NSObject {
                 update.supportsDTMF = true
                 update.supportsGrouping = false
                 update.supportsUngrouping = false
+                applySimRingtone(for: c)
                 reportIncoming(uuid, update) {}
             } else if let t = cancelledDialAt, Date().timeIntervalSince(t) < 30, !cancelledNumber.isEmpty, !c.isIncoming,
                       PhoneNumber.matchKey(c.num) == PhoneNumber.matchKey(cancelledNumber),
@@ -559,6 +583,22 @@ final class CallController: NSObject {
         provider.configuration = config
     }
 
+    /// Per-SIM ringtone (1.4): CallKit plays the one `ringtoneSound` of the provider
+    /// configuration — a sound file inside the app bundle — so the configuration is pointed
+    /// at the arriving call's SIM tone just before that call is reported, and back to no
+    /// file (the user's own iPhone ringtone) for calls whose SIM has no tone, or while the
+    /// switch is off. What iOS allows is documented on `SimRingtones` in PolCore.
+    private func applySimRingtone(for c: CallInfo) {
+        let want = model.features.isOn(Feature.simRingtones)
+            ? SimRingtones.file(forSub: c.sub, picks: model.simTonePicks) : nil
+        guard !toneApplied || currentToneFile != want else { return }
+        let config = provider.configuration
+        config.ringtoneSound = want
+        provider.configuration = config
+        currentToneFile = want
+        toneApplied = true
+    }
+
     func startOutgoing(number: String, sub: Int?) {
         // Keeps *, # and pauses (",") for service codes and extensions; the Android phone dials those as given.
         let clean = DialLink.dialable(number) ?? ""
@@ -612,6 +652,16 @@ final class CallController: NSObject {
         }
     }
     func answer(_ uuid: UUID) { run(CXAnswerCallAction(call: uuid)) }
+
+    /// Decline with a text (1.4): the Android phone ends the call and texts the caller from
+    /// the SIM it arrived on (`call.respond`); the CallKit call ends like a plain decline,
+    /// and the post-decline prompt is skipped — a text was already chosen.
+    func respond(_ uuid: UUID, text: String) {
+        guard let cid = cids[uuid] else { return }
+        replySent.insert(cid)
+        model.link.send(MsgType.callRespond, CallRespond(cid: cid, text: text), expectReply: true)
+        end(uuid)
+    }
     func setMuted(_ uuid: UUID, _ on: Bool) { run(CXSetMutedCallAction(call: uuid, muted: on)) }
     func setHeld(_ uuid: UUID, _ on: Bool) { run(CXSetHeldCallAction(call: uuid, onHold: on)) }
     func dtmf(_ uuid: UUID, _ digit: String) { run(CXPlayDTMFCallAction(call: uuid, digits: digit, type: .singleTone)) }
@@ -735,6 +785,15 @@ extension CallController {
         if let cid = cids[uuid] {
             let ringing = lastState[cid] == "ringing"
             model.link.send(ringing ? MsgType.callReject : MsgType.callEnd, CallRef(cid: cid))
+            if ringing, model.features.isOn(Feature.quickReplies), !replySent.contains(cid),
+               let num = info[uuid]?.num {
+                // Declined here: offer the quick replies once, as a notification whose
+                // buttons are the texts themselves (the call is already gone from CallKit,
+                // so this is the only place left to offer them).
+                Notifications.shared.showQuickReplyPrompt(num: num, name: model.displayName(num),
+                                                          sub: info[uuid]?.sub, replies: model.quickReplies)
+            }
+            replySent.remove(cid)
             hungUp.hungUp(cid, number: info[uuid]?.num)
             armEndTimer(cid, ringing: ringing)
             uuids[cid] = nil

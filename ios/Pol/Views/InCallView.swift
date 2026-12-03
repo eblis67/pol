@@ -146,6 +146,25 @@ struct InCallView: View {
                 Text("Decline").font(.footnote)
             }
             Spacer()
+            if model.features.isOn(Feature.quickReplies) {
+                // Decline with a text (1.4): the Android phone ends the call and texts the
+                // caller from the SIM it arrived on.
+                Menu {
+                    ForEach(model.quickReplies, id: \.self) { text in
+                        Button(text) { model.calls.respond(call.uuid, text: text) }
+                    }
+                } label: {
+                    VStack(spacing: 10) {
+                        Image(systemName: "message.fill")
+                            .font(.system(size: 28, weight: .medium))
+                            .foregroundStyle(.white)
+                            .frame(width: 78, height: 78)
+                            .background(Color.white.opacity(0.16), in: Circle())
+                        Text("Message").font(.footnote)
+                    }
+                }
+                Spacer()
+            }
             VStack(spacing: 10) {
                 CallButton(color: .green, icon: "phone.fill") { model.calls.answer(call.uuid) }
                 Text("Accept").font(.footnote)
