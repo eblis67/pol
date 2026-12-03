@@ -36,15 +36,17 @@ public enum Feature {
     public static let simRingtones = "simRingtones"
     /// Ready-made texts offered when declining a call; the Android phone texts the caller (1.4).
     public static let quickReplies = "quickReplies"
+    /// Asking GitHub, at most once a day, whether a newer Pol is out — and only saying so (1.4.2).
+    public static let updateCheck = "updateCheck"
 
     /// Every switch the panel knows, in panel order.
     public static let all = [demo, internet, ussd, find, ringer, files, liveActivity, callAudio,
                              otpCopy, simLabels, linkHealth, renewal,
-                             batteryAlerts, farAwayAlert, nightRule, simRingtones, quickReplies]
+                             batteryAlerts, farAwayAlert, nightRule, simRingtones, quickReplies, updateCheck]
     /// The switches whose feature exists in this build; the panels show only these.
     public static let available: Set<String> = [internet, ussd, find, ringer, files, demo, liveActivity, callAudio,
                                                 otpCopy, simLabels, linkHealth, renewal,
-                                                batteryAlerts, farAwayAlert, nightRule, simRingtones, quickReplies]
+                                                batteryAlerts, farAwayAlert, nightRule, simRingtones, quickReplies, updateCheck]
 }
 
 /// One side's copy of the panel state: a value per feature id (absent = off) plus a revision that grows

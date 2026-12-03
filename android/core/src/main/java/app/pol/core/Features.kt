@@ -51,16 +51,18 @@ object Feature {
     const val SIM_RINGTONES = "simRingtones"
     /** Ready-made texts offered when declining a call; this phone texts the caller (1.4). */
     const val QUICK_REPLIES = "quickReplies"
+    /** Asking GitHub, at most once a day, whether a newer Pol is out — and only saying so (1.4.2). */
+    const val UPDATE_CHECK = "updateCheck"
 
     /** Every switch the panel knows, in panel order. */
     val ALL = listOf(DEMO, INTERNET, USSD, FIND, RINGER, FILES, LIVE_ACTIVITY, CALL_AUDIO,
         OTP_COPY, SIM_LABELS, LINK_HEALTH, RENEWAL,
-        BATTERY_ALERTS, FAR_AWAY_ALERT, NIGHT_RULE, SIM_RINGTONES, QUICK_REPLIES)
+        BATTERY_ALERTS, FAR_AWAY_ALERT, NIGHT_RULE, SIM_RINGTONES, QUICK_REPLIES, UPDATE_CHECK)
 
     /** The switches whose feature exists in this build; the panels show only these. */
     val AVAILABLE = setOf(INTERNET, USSD, FIND, RINGER, FILES, DEMO, LIVE_ACTIVITY, CALL_AUDIO,
         OTP_COPY, SIM_LABELS, LINK_HEALTH, RENEWAL,
-        BATTERY_ALERTS, FAR_AWAY_ALERT, NIGHT_RULE, SIM_RINGTONES, QUICK_REPLIES)
+        BATTERY_ALERTS, FAR_AWAY_ALERT, NIGHT_RULE, SIM_RINGTONES, QUICK_REPLIES, UPDATE_CHECK)
 }
 
 /**
