@@ -109,35 +109,29 @@ Step by step: [Install guide](docs/INSTALL.md) ·
 ### Android — the phone with the SIMs (hub)
 
 <table>
-<tr>
-<td align="center"><img src="docs/screenshots/android-home-full.jpg" width="270" alt="Pol hub home: connection, SMS, Calls and Contacts cards"><br><sub>Pol hub home: connection, SMS, Calls and Contacts cards</sub></td>
-<td align="center"><img src="docs/screenshots/android-control-panel.jpg" width="270" alt="Hub control panel in Persian, Demo first"><br><sub>Hub control panel in Persian, Demo first</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/screenshots/android-setup-checklist.jpg" width="270" alt="Hub setup checklist, all steps done"><br><sub>Hub setup checklist, all steps done</sub></td>
-<td align="center"><img src="docs/screenshots/android-call-audio.jpg" width="270" alt="Hub call-audio settings"><br><sub>Hub call-audio settings</sub></td>
-</tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/android-home-full.jpg" width="190" alt="Pol hub home: connection, SMS, Calls and Contacts cards"><br><sub>Hub home</sub></td>
+    <td align="center"><img src="docs/screenshots/android-control-panel.jpg" width="190" alt="Hub control panel in Persian, Demo first"><br><sub>Control panel</sub></td>
+    <td align="center"><img src="docs/screenshots/android-setup-checklist.jpg" width="190" alt="Hub setup checklist, all steps done"><br><sub>Setup checklist</sub></td>
+    <td align="center"><img src="docs/screenshots/android-call-audio.jpg" width="190" alt="Hub call-audio settings"><br><sub>Call audio</sub></td>
+  </tr>
 </table>
 
 ### iPhone — the client
 
 <table>
-<tr>
-<td align="center"><img src="docs/screenshots/ios-lock-screen-live-activity.jpg" width="270" alt="Pol Live Activity on the iPhone lock screen: the Android phone's carriers and battery"><br><sub>Pol Live Activity on the iPhone lock screen: the Android phone's carriers and battery</sub></td>
-<td align="center"><img src="docs/screenshots/ios-control-panel.jpg" width="270" alt="Control panel on iPhone, Demo first, all switches off"><br><sub>Control panel on iPhone, Demo first, all switches off</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/screenshots/ios-control-panel-demo.jpg" width="270" alt="Control panel on iPhone with Demo on"><br><sub>Control panel on iPhone with Demo on</sub></td>
-<td align="center"><img src="docs/screenshots/ios-contacts-demo.jpg" width="270" alt="Contacts on iPhone (demo mode)"><br><sub>Contacts on iPhone (demo mode)</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/screenshots/ios-recents-demo.jpg" width="270" alt="Recents / call history on iPhone (demo mode)"><br><sub>Recents / call history on iPhone (demo mode)</sub></td>
-<td align="center"><img src="docs/screenshots/ios-messages-demo.jpg" width="270" alt="Messages on iPhone (demo mode)"><br><sub>Messages on iPhone (demo mode)</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/screenshots/ios-keypad-demo.jpg" width="270" alt="Keypad on iPhone with SIM picker (demo mode)"><br><sub>Keypad on iPhone with SIM picker (demo mode)</sub></td>
-<td align="center"><img src="docs/screenshots/ios-home-screen.jpg" width="270" alt="Pol on the iPhone home screen"><br><sub>Pol on the iPhone home screen</sub></td>
-</tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/ios-lock-screen-live-activity.jpg" width="190" alt="Pol Live Activity on the iPhone lock screen: the Android phone's carriers and battery"><br><sub>Lock screen</sub></td>
+    <td align="center"><img src="docs/screenshots/ios-control-panel.jpg" width="190" alt="Control panel on iPhone, Demo first, all switches off"><br><sub>Control panel</sub></td>
+    <td align="center"><img src="docs/screenshots/ios-control-panel-demo.jpg" width="190" alt="Control panel on iPhone with Demo on"><br><sub>Demo on</sub></td>
+    <td align="center"><img src="docs/screenshots/ios-contacts-demo.jpg" width="190" alt="Contacts on iPhone (demo mode)"><br><sub>Contacts</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/ios-recents-demo.jpg" width="190" alt="Recents / call history on iPhone (demo mode)"><br><sub>Recents</sub></td>
+    <td align="center"><img src="docs/screenshots/ios-messages-demo.jpg" width="190" alt="Messages on iPhone (demo mode)"><br><sub>Messages</sub></td>
+    <td align="center"><img src="docs/screenshots/ios-keypad-demo.jpg" width="190" alt="Keypad on iPhone with SIM picker (demo mode)"><br><sub>Keypad</sub></td>
+    <td align="center"><img src="docs/screenshots/ios-home-screen.jpg" width="190" alt="Pol on the iPhone home screen"><br><sub>Home screen</sub></td>
+  </tr>
 </table>
 
 ## Version 1.0.0
