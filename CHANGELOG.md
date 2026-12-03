@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **The Dynamic Island shows both SIMs side by side** — 1.2.3 put a dual-SIM phone's two
+  SIMs in the compact island one above the other; the owner asked for them in one row, so
+  the two now sit beside each other, each with its signal bars and network label, and the
+  separate antenna icon makes room for them (it still shows beside a single SIM, and
+  returns beside the featured SIM while the link is down). The Lock Screen card and the
+  expanded island are unchanged. iPhone only; the Android apps carry no change beyond the
+  shared version number.
+
 ## 1.2.3 — 2026-12-03
 
 - **Fix: the far end heard the iPhone's voice twice** — on phones whose audio chip has no
