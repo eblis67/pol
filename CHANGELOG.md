@@ -29,6 +29,15 @@
   confirmed in its alert is followed by the chooser. Screens with their own SIM picker — the
   keypad, a message thread, the composer — already dialled on the SIM chosen there and are
   unchanged, as is single-SIM behaviour everywhere (calls dial at once, as before).
+- **Fix (iPhone): the status card shows both SIMs everywhere it shows any** — the Dynamic
+  Island's compact view featured only the default SIM (one signal meter and one network
+  label, «یه آنتن نشون میده دوتا نیست»), and the expanded island's leading region did the
+  same, which during a call left the second SIM nowhere on the island. The compact view now
+  stacks both SIMs' bars and network labels, and the expanded leading region lists every
+  SIM; the Lock Screen card and the expanded bottom already listed both and are unchanged.
+  The data was never the gap: the hub reports every SIM's signal and the activity's state
+  carried both all along — only these two views picked one. (The island's minimal view still
+  shows just the battery icon; it has no room for more.)
 
 ## 1.2.2 — 2026-12-01
 
