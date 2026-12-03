@@ -11,6 +11,8 @@ struct MessagesView: View {
     @State private var composeTo = ""
     @State private var deleting: Conversation?
     @State private var blocking: String?
+    /// An unsaved conversation number on its way into the contacts ("Add to Contacts").
+    @State private var addingContact: String?
 
     @ViewBuilder private func muteButton(_ c: Conversation) -> some View {
         let muted = model.isMuted(c.thread)
@@ -20,6 +22,9 @@ struct MessagesView: View {
     }
 
     @ViewBuilder private func conversationMenu(_ c: Conversation) -> some View {
+        if model.name(for: c.address) == nil {
+            Button { addingContact = c.address } label: { Label("Add to Contacts", systemImage: "person.crop.circle.badge.plus") }
+        }
         muteButton(c)
         if model.isBlocked(c.address) {
             Button { model.setBlocked(c.address, false) } label: { Label("Unblock", systemImage: "hand.raised.slash") }
@@ -96,6 +101,7 @@ struct MessagesView: View {
                         .disabled(!model.linkState.isConnected)
                 }
             }
+            .addToContacts(number: $addingContact)
             .navigationDestination(for: Int64.self) { ThreadView(thread: $0) }
             .sheet(isPresented: $composing, onDismiss: { composeTo = "" }) {
                 ComposeView(initialTo: composeTo) { thread in
@@ -176,6 +182,8 @@ struct ThreadView: View {
     @State private var sub: Int?
     @State private var confirmDelete = false
     @State private var confirmBlock = false
+    /// The thread's number, while it is not saved yet, on its way into the contacts.
+    @State private var addingNumber: String?
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
 
@@ -266,6 +274,11 @@ struct ThreadView: View {
                 Menu {
                     let muted = model.isMuted(thread)
                     Color.clear.frame(width: 0, height: 0).onAppear { focused = false }
+                    if !address.isEmpty && model.name(for: address) == nil {
+                        Button { addingNumber = address } label: {
+                            Label("Add to Contacts", systemImage: "person.crop.circle.badge.plus")
+                        }
+                    }
                     Button { model.setMuted(thread, !muted) } label: {
                         Label(muted ? "Show Alerts" : "Hide Alerts", systemImage: muted ? "bell" : "bell.slash")
                     }
@@ -289,6 +302,7 @@ struct ThreadView: View {
         } message: {
             Text("You will not receive phone calls or messages from people on the block list.")
         }
+        .addToContacts(number: $addingNumber)
         .onAppear {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-PolDemoFocus") {   // keyboard screenshots
@@ -386,6 +400,8 @@ struct Bubble: View {
     var tail = true
     @State private var phone: String?
     @State private var confirmDelete = false
+    /// An unsaved number inside this message on its way into the contacts.
+    @State private var addingNumber: String?
 
     var body: some View { WithPerceptionTracking { bodyContent } }
 
@@ -449,6 +465,7 @@ struct Bubble: View {
                 Button("Copy") { UIPasteboard.general.string = n; model.flash(String(localized: "Copied")) }
             }
         }
+        .addToContacts(number: $addingNumber)
     }
 
     private func copy(_ code: String) {
@@ -488,6 +505,9 @@ struct Bubble: View {
                     Button { model.dial(n, sub: model.preferredSim(for: message.addr)) } label: { Label("Call \(n)", systemImage: "phone") }
                 }
                 Button { UIPasteboard.general.string = n } label: { Label("Copy \(n)", systemImage: "doc.on.doc") }
+                if model.name(for: n) == nil {
+                    Button { addingNumber = n } label: { Label("Add to Contacts", systemImage: "person.crop.circle.badge.plus") }
+                }
             case .email(let a):
                 Button { UIPasteboard.general.string = a } label: { Label("Copy \(a)", systemImage: "envelope") }
             case .address:

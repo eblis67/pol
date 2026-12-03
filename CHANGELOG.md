@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **"Add to Contacts" wherever a number is not saved yet** — the owner long-pressed a
+  recent call from an unsaved number and found no way to save it («توی این صفحه چجوری
+  شماره به کانتکت اضافه کنم»). The Recents menu for such a number now offers **Add to
+  Contacts**, and so do the conversation list and an open conversation's menu, the
+  keypad's typed number, and a number inside a message. It asks **Create New Contact**
+  (the new-contact form opens with the number filled in and the name ready to type) or
+  **Add to Existing Contact** (pick the contact; its editor opens with the number
+  added as a new row). Saving writes to the Android phone through the same
+  `contact.add` / `contact.update` as any other edit, so the number is saved
+  everywhere at once. A number that already belongs to a contact shows no such item.
+
 ## 1.3.0 — 2026-12-03
 
 - **The compact island is the old one again** — after the dual-SIM rows of 1.2.3–1.2.6

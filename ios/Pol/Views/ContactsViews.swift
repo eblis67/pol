@@ -214,13 +214,19 @@ struct AddContactView: View {
     @State private var phone = ""
     @State private var type = "mobile"
     @State private var email = ""
+    @FocusState private var nameFocused: Bool
+    /// A number handed over by "Add to Contacts" (a recent call, a conversation, the keypad):
+    /// the form opens with it filled in and the name field focused, ready to type who it is.
+    private let initialPhone: String
+
+    init(initialPhone: String = "") { self.initialPhone = initialPhone }
 
     var body: some View { WithPerceptionTracking { bodyContent } }
 
     @ViewBuilder private var bodyContent: some View {
         NavigationStack {
             Form {
-                Section { TextField("Name", text: $name) }
+                Section { TextField("Name", text: $name).focused($nameFocused) }
                 Section {
                     TextField("Phone", text: $phone).keyboardType(.phonePad)
                     Picker("Type", selection: $type) {
@@ -232,6 +238,10 @@ struct AddContactView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .keyboardDoneButton()
+            .onAppear {
+                if phone.isEmpty { phone = initialPhone }
+                if !initialPhone.isEmpty { nameFocused = true }
+            }
             .navigationTitle("New contact")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -256,6 +266,14 @@ struct EditContactView: View {
     @Environment(\.appModel) private var model
     @Environment(\.dismiss) private var dismiss
     let contact: Contact
+    /// A number handed over by "Add to Contacts" ("Add to Existing Contact"): it starts as one
+    /// more phone row, unless the contact already has it; saving writes it like any other edit.
+    private let appendedNumber: String?
+
+    init(contact: Contact, appendedNumber: String? = nil) {
+        self.contact = contact
+        self.appendedNumber = appendedNumber
+    }
 
     /// `label`: the number's custom kind from the Android phone ("Satellite"); kept unless another kind is picked.
     struct PhoneRow: Identifiable { let id = UUID(); var number: String; var type: String; var label: String? = nil }
@@ -347,8 +365,118 @@ struct EditContactView: View {
                     let label = p.label.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
                     return PhoneRow(number: p.n, type: label != nil ? Self.custom : (types.contains(p.type) ? p.type : "other"), label: label)
                 }
+                if let extra = appendedNumber, !extra.isEmpty,
+                   !contact.phones.contains(where: { PhoneNumber.matchKey($0.n) == PhoneNumber.matchKey(extra) }) {
+                    phones.append(PhoneRow(number: extra, type: "mobile"))
+                }
                 emails = contact.emails.map { EmailRow(address: $0) }
             }
         }
     }
+}
+
+/// Pick which contact a bare number belongs to ("Add to Existing Contact"): tapping one opens its
+/// editor with the number appended as a new row; when the editor closes, this picker closes with it.
+struct ContactPickerView: View {
+    @Environment(\.appModel) private var model
+    @Environment(\.dismiss) private var dismiss
+    let number: String
+    @State private var search = ""
+    @State private var editing: Contact?
+
+    var body: some View { WithPerceptionTracking { bodyContent } }
+
+    @ViewBuilder private var bodyContent: some View {
+        NavigationStack {
+            List(filtered) { c in
+                Button { editing = c } label: {
+                    HStack(spacing: 12) {
+                        Avatar(name: c.name, photo: c.photo, size: 36)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(c.name).foregroundStyle(.primary)
+                            if let p = c.phones.first {
+                                Text(model.formatted(p.n)).font(.caption).foregroundStyle(.secondary)
+                                    .environment(\.layoutDirection, .leftToRight)
+                            }
+                        }
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .overlay {
+                if filtered.isEmpty { EmptyStateView("No contacts", systemImage: "person.crop.circle") }
+            }
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search contacts"))
+            .scrollDismissesKeyboard(.immediately)
+            .navigationTitle("Add to Existing Contact")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }),
+                   onDismiss: { dismiss() }) {
+                if let c = editing {
+                    EditContactView(contact: c, appendedNumber: number)
+                        .environment(\.appModel, AppModel.shared).environment(\.router, Router.shared)
+                }
+            }
+        }
+    }
+
+    private var filtered: [Contact] {
+        guard !search.isEmpty else { return model.data.contacts }
+        return model.data.contacts.filter { c in
+            SearchText.matches(search, names: [c.name] + c.emails, numbers: c.phones.map(\.n))
+        }
+    }
+}
+
+/// "Add to Contacts" for a number that is not saved yet, wherever a bare number can be acted on
+/// (a recent call, a conversation, the keypad, a number inside a message): asks whether to create
+/// a new contact with the number or add it to an existing one, then runs that flow. The caller sets
+/// `number` to start; it clears itself. Mirrors `CallSimChooser`'s shape.
+struct AddToContacts: ViewModifier {
+    @Environment(\.appModel) private var model
+    @Binding var number: String?
+    @State private var stage: Stage?
+
+    private enum Stage: Identifiable {
+        case create(String)
+        case pick(String)
+        var id: String {
+            switch self {
+            case .create(let n): return "create-\(n)"
+            case .pick(let n): return "pick-\(n)"
+            }
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(number.map { model.displayName($0) } ?? "",
+                                isPresented: Binding(get: { number != nil },
+                                                     set: { if !$0 { number = nil } }),
+                                titleVisibility: .visible) {
+                if let n = number {
+                    Button { stage = .create(n); number = nil } label: { Text("Create New Contact") }
+                    Button { stage = .pick(n); number = nil } label: { Text("Add to Existing Contact") }
+                }
+            } message: {
+                Text("Create a new contact with this number, or add it to one you already have.")
+            }
+            .sheet(item: $stage) { s in
+                Group {
+                    switch s {
+                    case .create(let n): AddContactView(initialPhone: n)
+                    case .pick(let n): ContactPickerView(number: n)
+                    }
+                }
+                .environment(\.appModel, AppModel.shared).environment(\.router, Router.shared)
+            }
+    }
+}
+
+extension View {
+    /// Presents the "Add to Contacts" question and flow while `number` is set.
+    func addToContacts(number: Binding<String?>) -> some View { modifier(AddToContacts(number: number)) }
 }

@@ -132,6 +132,10 @@
 "in %lld days" = "%lld روز دیگر";
 "Edit" = "ویرایش";
 "Edit contact" = "ویرایش مخاطب";
+"Add to Contacts" = "افزودن به مخاطب‌ها";
+"Create New Contact" = "ساخت مخاطب جدید";
+"Add to Existing Contact" = "افزودن به مخاطب موجود";
+"Create a new contact with this number, or add it to one you already have." = "با این شماره مخاطب جدیدی بسازید، یا آن را به یکی از مخاطب‌های موجود اضافه کنید.";
 "Add phone" = "افزودن شماره";
 "Add email" = "افزودن ایمیل";
 "Done" = "انجام شد";

@@ -10,6 +10,8 @@ struct RecentsView: View {
     @State private var clearing = false
     /// A number waiting on the which-SIM question (two SIMs only; otherwise calls dial at once).
     @State private var callNumber: String?
+    /// An unsaved number on its way into the contacts ("Add to Contacts").
+    @State private var addingNumber: String?
 
     private func message(_ num: String) {
         Router.shared.tab = .messages
@@ -50,6 +52,9 @@ struct RecentsView: View {
                     Button { if model.canChooseCallSim { callNumber = e.num } else { model.dial(e.num, sub: e.sub) } } label: { Label("Call", systemImage: "phone") }
                     Button { message(e.num) } label: { Label("Message", systemImage: "message") }
                     Button { UIPasteboard.general.string = e.num } label: { Label("Copy", systemImage: "doc.on.doc") }
+                    if model.name(for: e.num) == nil {
+                        Button { addingNumber = e.num } label: { Label("Add to Contacts", systemImage: "person.crop.circle.badge.plus") }
+                    }
                     if model.isBlocked(e.num) {
                         Button { model.setBlocked(e.num, false) } label: { Label("Unblock this Caller", systemImage: "hand.raised.slash") }
                     } else {
@@ -85,6 +90,7 @@ struct RecentsView: View {
                 Text("The call history will be deleted from your Android phone and all your devices.")
             }
             .modifier(CallSimChooser(number: $callNumber))
+            .addToContacts(number: $addingNumber)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button("Clear") { clearing = true }
@@ -126,6 +132,8 @@ struct KeypadView: View {
     @State private var number = ""
     @State private var longPressedZero = false
     @State private var sub: Int?
+    /// The typed number on its way into the contacts ("Add to Contacts").
+    @State private var addingNumber: String?
 
     private let keys: [[(String, String)]] = [
         [("1", ""), ("2", "ABC"), ("3", "DEF")],
@@ -146,6 +154,11 @@ struct KeypadView: View {
                 .contextMenu {
                     Button { if let s = UIPasteboard.general.string { number = PhoneNumber.digits(s) } } label: {
                         Label("Paste", systemImage: "doc.on.clipboard")
+                    }
+                    if !number.isEmpty && model.name(for: number) == nil {
+                        Button { addingNumber = number } label: {
+                            Label("Add to Contacts", systemImage: "person.crop.circle.badge.plus")
+                        }
                     }
                 }
             if let name = model.name(for: number), !number.isEmpty {
@@ -201,6 +214,7 @@ struct KeypadView: View {
             takeRouted()
         }
         .onChangeCompat(of: router.keypadNumber) { _ in takeRouted() }
+        .addToContacts(number: $addingNumber)
     }
 
     /// A number from a link the owner did not call yet (cancelled, or the Android phone was not connected).
