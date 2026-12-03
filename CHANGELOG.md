@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.2.4 — 2026-12-03
+
 - **The Dynamic Island shows both SIMs side by side** — 1.2.3 put a dual-SIM phone's two
   SIMs in the compact island one above the other; the owner asked for them in one row, so
   the two now sit beside each other, each with its signal bars and network label, and the
