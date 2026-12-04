@@ -246,7 +246,7 @@ class MainActivity : Activity() {
                 text = getString(when (id) {
                     Feature.INTERNET -> R.string.feature_internet
                     Feature.USSD -> R.string.feature_ussd
-                    Feature.FIND -> R.string.feature_find
+                    Feature.LOCATE -> R.string.feature_locate
                     Feature.FILES -> R.string.feature_files
                     Feature.DEMO -> R.string.feature_demo
                     Feature.LIVE_ACTIVITY -> R.string.feature_live
@@ -256,7 +256,6 @@ class MainActivity : Activity() {
                     Feature.LINK_HEALTH -> R.string.feature_linkhealth
                     Feature.RENEWAL -> R.string.feature_renewal
                     Feature.BATTERY_ALERTS -> R.string.feature_battery
-                    Feature.FAR_AWAY_ALERT -> R.string.feature_faraway
                     Feature.NIGHT_RULE -> R.string.feature_night
                     Feature.SIM_RINGTONES -> R.string.feature_ringtones
                     Feature.QUICK_REPLIES -> R.string.feature_quickreplies
@@ -268,6 +267,19 @@ class MainActivity : Activity() {
                 isChecked = app.hub.features.isOn(id)
                 setOnCheckedChangeListener { _, on -> Thread { app.hub.setFeature(id, on) }.start() }
             })
+            // The combined locate switch (1.4.6): while it is on, its two parts are chosen right
+            // here under it — the same choices its settings page offers on the iPhone.
+            if (id == Feature.LOCATE && app.hub.features.isOn(Feature.LOCATE)) {
+                for (sub in listOf(Feature.FIND, Feature.FAR_AWAY_ALERT)) {
+                    panel.addView(android.widget.Switch(this).apply {
+                        text = getString(if (sub == Feature.FIND) R.string.feature_find else R.string.feature_faraway)
+                        textSize = 15f; setTextColor(color(R.color.text))
+                        setPaddingRelative(dp(28), dp(6), 0, dp(6))
+                        isChecked = app.hub.features.isOn(sub)
+                        setOnCheckedChangeListener { _, on -> Thread { app.hub.setFeature(sub, on) }.start() }
+                    })
+                }
+            }
         }
         // This app's own version, quietly at the very bottom of the panel.
         val appVersion = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"

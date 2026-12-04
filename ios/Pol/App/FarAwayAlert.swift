@@ -2,7 +2,7 @@ import Foundation
 import PolCore
 import UserNotifications
 
-/// The far-away alert (panel feature `farAwayAlert`, 1.4). When the link to the Android phone
+/// The far-away alert (the `farAwayAlert` part of the `locate` panel feature, 1.4). When the link to the Android phone
 /// drops unexpectedly, one notification is scheduled a few minutes out; if the link returns
 /// first it is cancelled, so the link's own brief rebuilds never reach the user. It fires only
 /// if the link is still down when the grace runs out — which is also why it cannot tell

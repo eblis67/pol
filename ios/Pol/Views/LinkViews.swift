@@ -481,7 +481,7 @@ struct ControlPanelView: View {
     /// settings row sits directly under its switch — the settings belong to the switch, not to a
     /// separate section further down the panel (the owner's ask, 1.4.6).
     private func hasSettings(_ id: String) -> Bool {
-        [Feature.callAudio, Feature.batteryAlerts, Feature.farAwayAlert, Feature.nightRule,
+        [Feature.callAudio, Feature.batteryAlerts, Feature.locate, Feature.nightRule,
          Feature.simRingtones, Feature.quickReplies, Feature.updateCheck].contains(id)
     }
 
@@ -489,7 +489,7 @@ struct ControlPanelView: View {
         switch id {
         case Feature.callAudio: CallAudioSettingsView()
         case Feature.batteryAlerts: BatterySettingsView()
-        case Feature.farAwayAlert: FarAwaySettingsView()
+        case Feature.locate: LocateSettingsView()
         case Feature.nightRule: NightSettingsView()
         case Feature.simRingtones: SimRingtonesView()
         case Feature.updateCheck: UpdateSettingsView()
@@ -503,7 +503,7 @@ struct ControlPanelView: View {
         switch id {
         case Feature.internet: return "Internet sharing"
         case Feature.ussd: return "Carrier codes"
-        case Feature.find: return "Find my phone"
+        case Feature.locate: return "Find & left-behind alerts"
         case Feature.files: return "File transfer"
         case Feature.demo: return "Demo"
         case Feature.liveActivity: return "Live Activity"
@@ -513,7 +513,6 @@ struct ControlPanelView: View {
         case Feature.linkHealth: return "Link health"
         case Feature.renewal: return "Renewal reminder"
         case Feature.batteryAlerts: return "Battery alerts"
-        case Feature.farAwayAlert: return "Far-away alert"
         case Feature.nightRule: return "Night rule"
         case Feature.simRingtones: return "SIM ringtones"
         case Feature.quickReplies: return "Quick replies"
@@ -526,7 +525,7 @@ struct ControlPanelView: View {
         switch id {
         case Feature.internet: return "personalhotspot"
         case Feature.ussd: return "number"
-        case Feature.find: return "location"
+        case Feature.locate: return "location"
         case Feature.files: return "folder"
         case Feature.demo: return "play.circle"
         case Feature.liveActivity: return "waveform"
@@ -536,7 +535,6 @@ struct ControlPanelView: View {
         case Feature.linkHealth: return "heart.text.square"
         case Feature.renewal: return "calendar.badge.clock"
         case Feature.batteryAlerts: return "bolt.circle"
-        case Feature.farAwayAlert: return "location.slash"
         case Feature.nightRule: return "moon.fill"
         case Feature.simRingtones: return "music.note"
         case Feature.quickReplies: return "text.bubble"

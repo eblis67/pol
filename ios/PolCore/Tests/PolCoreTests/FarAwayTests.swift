@@ -1,8 +1,8 @@
 import XCTest
 @testable import PolCore
 
-/// The far-away alert's trigger (panel feature `farAwayAlert`): only a real, unasked-for drop
-/// of a link that was up may schedule it.
+/// The far-away alert's trigger (the `farAwayAlert` part of the `locate` panel feature): only a
+/// real, unasked-for drop of a link that was up may schedule it.
 final class FarAwayTests: XCTestCase {
     func testTriggerTruthTable() {
         XCTAssertTrue(FarAwayPolicy.shouldScheduleOnDrop(featureOn: true, wasConnected: true, paired: true, intentional: false))

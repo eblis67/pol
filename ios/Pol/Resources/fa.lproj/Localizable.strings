@@ -331,6 +331,8 @@
 "Internet sharing" = "اشتراک اینترنت";
 "Carrier codes" = "کدهای اپراتور";
 "Find my phone" = "پیدا کردن گوشی";
+"Find & left-behind alerts" = "پیدا کردن و هشدار جا گذاشتن";
+"The Find phone switch in the Link tab rings the Android phone loudly, so you can hear where it is." = "کلید «Find phone» در برگهٔ پیوند گوشی اندروید را با صدای بلند به زنگ درمی‌آورد تا بشنوید کجاست.";
 "Ringer mode" = "حالت زنگ";
 "Features are off until you switch them on. A switch applies on both phones; while the phones are not linked, it applies when they link again." = "قابلیت‌ها خاموش‌اند تا وقتی روشنشان کنی. هر کلید روی هر دو گوشی اعمال می‌شود؛ وقتی گوشی‌ها به هم وصل نیستند، با وصل‌شدن دوباره اعمال می‌شود.";
 "Files" = "فایل‌ها";

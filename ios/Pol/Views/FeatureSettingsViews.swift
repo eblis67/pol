@@ -33,7 +33,11 @@ struct BatterySettingsView: View {
     }
 }
 
-struct FarAwaySettingsView: View {
+/// The combined find / left-behind feature's page (1.4.6): the panel carries one switch for the
+/// two, and this is where each part is chosen. The parts are panel switches in their own right —
+/// they travel with the map (§5.4), so a choice made here applies on the Android phone too. The
+/// wait below stays this iPhone's alone, as it was for the far-away alert before the merge.
+struct LocateSettingsView: View {
     @Environment(\.appModel) private var model
 
     var body: some View { WithPerceptionTracking { bodyContent } }
@@ -41,16 +45,26 @@ struct FarAwaySettingsView: View {
     private var bodyContent: some View {
         Form {
             Section {
-                Stepper(value: Binding(get: { model.farAwayGraceMinutes },
-                                       set: { model.farAwayGraceMinutes = $0; model.saveFeatureSettings() }),
-                        in: FarAwayPolicy.graceRange, step: 1) {
-                    LabeledContent("Wait before warning", value: String(localized: "\(model.farAwayGraceMinutes) min"))
+                Toggle("Find my phone", isOn: Binding(get: { model.features.isOn(Feature.find) },
+                                                      set: { model.setFeature(Feature.find, $0) }))
+            } footer: {
+                Text("The Find phone switch in the Link tab rings the Android phone loudly, so you can hear where it is.")
+            }
+            Section {
+                Toggle("Far-away alert", isOn: Binding(get: { model.features.isOn(Feature.farAwayAlert) },
+                                                       set: { model.setFeature(Feature.farAwayAlert, $0) }))
+                if model.features.isOn(Feature.farAwayAlert) {
+                    Stepper(value: Binding(get: { model.farAwayGraceMinutes },
+                                           set: { model.farAwayGraceMinutes = $0; model.saveFeatureSettings() }),
+                            in: FarAwayPolicy.graceRange, step: 1) {
+                        LabeledContent("Wait before warning", value: String(localized: "\(model.farAwayGraceMinutes) min"))
+                    }
                 }
             } footer: {
                 Text("If the link to the Android phone drops and stays down this long, Pol notes it here once — reconnecting sooner cancels the note. Pol cannot tell leaving the phone behind from the phone being switched off at home, so the note only says you may be leaving it behind.")
             }
         }
-        .navigationTitle("Far-away alert")
+        .navigationTitle("Find & left-behind alerts")
     }
 }
 

@@ -103,7 +103,7 @@ class Hub(private val app: PolApp) : ConnectionListener {
         // The call-audio catalogue layer gates the speaker/mic fallback: a flip either way reconciles
         // a running call (handed to this phone, or bridged again).
         audioCtl.execute { audio.reconcile() }
-        if (!features.isOn(Feature.FIND) && finder.active) finder.stop()
+        if (!features.isFindActive() && finder.active) finder.stop()
         if (announce) broadcast(Message(T.FEATURES_STATE, features.json()))
         bg { pushStatus() }
         refresh()
@@ -112,7 +112,7 @@ class Hub(private val app: PolApp) : ConnectionListener {
     /** A switch flipped on this phone itself (its control panel): clients follow at once. */
     fun setFeature(id: String, on: Boolean) {
         if (features.isOn(id) == on) return
-        features = features.with(id, on)
+        features = features.panelFlip(id, on)
         Log.i(TAG, "panel: $id -> $on (rev ${features.rev})")
         applyFeatures()
     }
@@ -626,7 +626,7 @@ class Hub(private val app: PolApp) : ConnectionListener {
             }
             T.PHONE_FIND -> bg {
                 val on = m.b.optBoolean("on")
-                val err = if (!features.isOn(Feature.FIND)) "Find my phone is off in the control panel" else if (dry(c)) "dry run" else if (on) finder.start() else { finder.stop(); null }
+                val err = if (!features.isFindActive()) "Find my phone is off in the control panel" else if (dry(c)) "dry run" else if (on) finder.start() else { finder.stop(); null }
                 Log.i(TAG, "phone.find $on -> ${err ?: "ok"}")
                 c.send(Message(T.PHONE_FINDING, JSONObject().put("on", finder.active).apply { err?.let { put("err", it) } }, re = m.id))
             }
@@ -1023,7 +1023,7 @@ class Hub(private val app: PolApp) : ConnectionListener {
     /** `tools` says what the Phone section of the iPhone's Link tab may offer (absent from older builds: hidden
      *  there). Since the control panel (§5.4) it reports the panel state: a switched-off tool reads false. */
     fun statusJson(): JSONObject = app.sims.status(audio.helperStatus())
-        .put("tools", JSONObject().put("ussd", features.isOn(Feature.USSD)).put("find", features.isOn(Feature.FIND)).put("ringer", features.isOn(Feature.RINGER)))
+        .put("tools", JSONObject().put("ussd", features.isOn(Feature.USSD)).put("find", features.isFindActive()).put("ringer", features.isOn(Feature.RINGER)))
         .put("ringer", ringer.mode()).put("dnd", ringer.dndAccess())
         .put(Ext.CAPS, extensions.capsJson())
 

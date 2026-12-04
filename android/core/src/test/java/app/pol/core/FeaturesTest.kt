@@ -69,8 +69,39 @@ class FeaturesTest {
 
     @Test fun theCatalogueCoversTheSpec() {
         // The extras that exist in this build are switchable; Stage 3's are already named so they can join.
-        assertTrue(Feature.AVAILABLE.containsAll(listOf(Feature.INTERNET, Feature.USSD, Feature.FIND, Feature.RINGER)))
+        assertTrue(Feature.AVAILABLE.containsAll(listOf(Feature.INTERNET, Feature.USSD, Feature.LOCATE, Feature.RINGER)))
         assertTrue(Feature.ALL.containsAll(Feature.AVAILABLE))
         assertTrue(Feature.ALL.containsAll(listOf(Feature.FILES, Feature.LIVE_ACTIVITY, Feature.DEMO)))
+        // Since 1.4.6 the panel has one combined switch where find and far-away used to sit apart.
+        assertFalse(Feature.ALL.contains(Feature.FIND)); assertFalse(Feature.ALL.contains(Feature.FAR_AWAY_ALERT))
+        assertEquals("no duplicates in the panel order", Feature.ALL.size, Feature.ALL.toSet().size)
+    }
+
+    @Test fun aPreMergeStateReadsWithTheCombinedSwitchSetFromItsParts() {
+        // A pre-merge phone's stored state: no locate key, one of the parts on.
+        val findOn = FeatureSettings.of(JSONObject("""{"features":{"find":true},"rev":5}"""))
+        assertTrue(findOn.isOn(Feature.LOCATE)); assertTrue(findOn.isFindActive()); assertFalse(findOn.isFarAwayActive())
+        assertEquals(5L, findOn.rev) // reading a state in is not a change: the revision does not move
+        val farOn = FeatureSettings.of(JSONObject("""{"features":{"farAwayAlert":true},"rev":2}"""))
+        assertTrue(farOn.isOn(Feature.LOCATE)); assertTrue(farOn.isFarAwayActive()); assertFalse(farOn.isFindActive())
+        // Both parts off or never touched: the combined switch stays off.
+        assertFalse(FeatureSettings.of(JSONObject("""{"features":{"find":false},"rev":1}""")).isOn(Feature.LOCATE))
+        assertFalse(FeatureSettings.of(JSONObject("""{"features":{},"rev":0}""")).isOn(Feature.LOCATE))
+        // A state that names the switch is taken as it stands: a deliberate off is not undone.
+        val off = FeatureSettings.of(JSONObject("""{"features":{"locate":false,"find":true},"rev":9}"""))
+        assertFalse(off.isOn(Feature.LOCATE)); assertFalse(off.isFindActive())
+    }
+
+    @Test fun turningTheCombinedSwitchOnBringsBothPartsUnlessTheyHaveChoices() {
+        val fresh = FeatureSettings.DEFAULT.panelFlip(Feature.LOCATE, true)
+        assertTrue(fresh.isOn(Feature.LOCATE)); assertTrue(fresh.isFindActive()); assertTrue(fresh.isFarAwayActive())
+        assertEquals(1L, fresh.rev)
+        // A part the owner switched off inside is remembered, not overridden by the master switch.
+        val chosen = FeatureSettings.DEFAULT.panelFlip(Feature.LOCATE, true).panelFlip(Feature.FIND, false)
+        val backOn = chosen.panelFlip(Feature.LOCATE, false).panelFlip(Feature.LOCATE, true)
+        assertTrue(backOn.isOn(Feature.LOCATE)); assertFalse(backOn.isFindActive()); assertTrue(backOn.isFarAwayActive())
+        // Any other switch flips exactly like `with`.
+        assertEquals(FeatureSettings.DEFAULT.with(Feature.INTERNET, true),
+            FeatureSettings.DEFAULT.panelFlip(Feature.INTERNET, true))
     }
 }

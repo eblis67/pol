@@ -257,7 +257,7 @@ final class AppModel {
     /// when the Android phone's older state arrives, so the flip still lands (see `featuresState` below).
     func setFeature(_ id: String, _ on: Bool) {
         guard features.isOn(id) != on else { return }
-        features = features.with(id, on)
+        features = features.panelFlip(id, on)
         saveFeatures()
         applyFeatures()
         if linkState.isConnected {
@@ -400,7 +400,7 @@ final class AppModel {
         extensions.setEnabled(Ext.files, features.isOn(Feature.files))
         RenewalReminder.refresh(enabled: features.isOn(Feature.renewal))
         Notifications.shared.refreshQuickReplyActions(features.isOn(Feature.quickReplies) ? quickReplies : [])
-        if !features.isOn(Feature.farAwayAlert) { FarAwayAlert.cancel() }
+        if !features.isFarAwayActive() { FarAwayAlert.cancel() }
         if !features.isOn(Feature.batteryAlerts), batteryState.last != nil {
             batteryState = .init(); saveJSON("batteryState", batteryState)
         }
@@ -1021,7 +1021,7 @@ final class AppModel {
             // a sent placeholder; an unconfirmed one turns Not Delivered after 2 min, never resent).
             pendingSms = [:]
             syncing = false
-            if FarAwayPolicy.shouldScheduleOnDrop(featureOn: features.isOn(Feature.farAwayAlert),
+            if FarAwayPolicy.shouldScheduleOnDrop(featureOn: features.isFarAwayActive(),
                                                   wasConnected: wasConnected, paired: isPaired,
                                                   intentional: intentionalDrop) {
                 FarAwayAlert.schedule(afterMinutes: farAwayGraceMinutes, device: peerName)

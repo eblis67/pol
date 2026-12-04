@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Find my phone and the far-away alert are one panel switch now** — the
+  two switches became a single "Find & left-behind alerts" switch. Its
+  settings — the row under its switch on the iPhone, the two part-switches
+  right under it on Android — are where each part is chosen: ringing the
+  phone to find it, and the note when the link stays down, each keeps its
+  own on/off choice, and the far-away wait keeps its minutes. Nothing is
+  reset by the merge: a phone that had either switch on finds the combined
+  switch on with the same choices inside, and switching the combined one
+  off and on brings the parts back as they were. The panel has one switch
+  fewer; Demo is still first.
+
 ## 1.4.5 — 2026-12-04
 
 - **Settings live under their switch** — the iPhone control panel no longer

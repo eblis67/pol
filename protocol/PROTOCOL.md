@@ -342,6 +342,16 @@ the client sends `call.respond` and this phone texts the caller — refused whil
 1.4 features' own settings (thresholds, times, tones, texts) live on the iPhone that runs them; only the
 switches travel.
 
+Since 1.4.6 the panel shows one switch for the two that guard the phone itself: `locate` (find &
+left-behind alerts) holds `find` and `farAwayAlert` as its parts. The parts stay in the map under their
+own keys — the combined switch's settings page flips them like any switch, and each keeps its remembered
+choice — while the behaviours gate on both together: `phone.find` runs (and `status.tools.find` reads
+true) only while `locate` and `find` are on, and the far-away alert only while `locate` and
+`farAwayAlert` are on. A state written before the merge has no `locate` key; it reads as on when either
+part was on, so nothing the owner had switched on silently turns off, and a state that names `locate`
+(on or off) is taken as it stands. Turning `locate` on when neither part has a remembered choice turns
+both parts on with it.
+
 **Every feature is off by default.** A feature that is off is not shown in the apps and does not run: with
 `internet` off the sharing proxy is not started at all and `net.set` for `hotspot` / `bt` / `share` is refused
 (the answer is a `net.state` with an `err` saying so); with `ussd` / `find` / `ringer` off, `ussd.send` /

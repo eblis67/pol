@@ -1,6 +1,7 @@
 import Foundation
 
-/// The far-away alert (panel feature `farAwayAlert`, 1.4): if this iPhone unexpectedly loses
+/// The far-away alert (the `farAwayAlert` part of the combined `locate` panel feature; its own
+/// panel switch in 1.4, a part of it since 1.4.6): if this iPhone unexpectedly loses
 /// the Android phone, one notification says so — the owner may be walking away from the phone
 /// that carries his SIMs. The mechanism is deliberately conservative:
 ///

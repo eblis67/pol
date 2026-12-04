@@ -162,6 +162,7 @@
     <string name="feature_internet">Internet sharing</string>
     <string name="feature_ussd">Carrier codes (USSD)</string>
     <string name="feature_find">Find my phone</string>
+    <string name="feature_locate">Find &amp; left-behind alerts</string>
     <string name="feature_ringer">Ringer mode</string>
     <string name="feature_files">File transfer</string>
     <string name="feature_demo">Demo mode</string>

@@ -161,6 +161,7 @@
     <string name="feature_internet">اشتراک اینترنت</string>
     <string name="feature_ussd">کدهای اپراتور (USSD)</string>
     <string name="feature_find">پیدا کردن گوشی</string>
+    <string name="feature_locate">پیدا کردن و هشدار جا گذاشتن</string>
     <string name="feature_ringer">حالت زنگ</string>
     <string name="feature_files">انتقال فایل</string>
     <string name="feature_demo">حالت دمو</string>

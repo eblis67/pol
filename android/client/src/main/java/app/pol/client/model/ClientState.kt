@@ -80,7 +80,7 @@ class ClientState(private val link: LinkPort, private val fx: Effects) {
      *  when the phone's older state arrives (see the FEATURES_STATE case), so the flip still lands. */
     fun setFeature(id: String, on: Boolean) {
         if (features.isOn(id) == on) return
-        features = features.with(id, on)
+        features = features.panelFlip(id, on)
         if (link.isConnected) link.send(T.FEATURES_SET, features.json(id))
         persist()
         onFeaturesChanged?.invoke()
