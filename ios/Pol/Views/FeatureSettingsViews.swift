@@ -3,10 +3,12 @@ import Perception
 import SwiftUI
 @_spi(PolApp) import PolCore
 
-/// Settings pages for the 1.4 features, reached from the control panel while a feature's
-/// switch is on. Everything here is kept on this iPhone only — the switches are all that
-/// travels to the Android phone (§5.4). Each page says plainly what its feature can and
-/// cannot do on iOS; the wording is part of the feature.
+/// Settings pages for the features that have settings, each opened from a settings row
+/// directly under its own switch in the control panel (1.4.6). The 1.4 features' settings
+/// are kept on this iPhone only — the switches are all that travels to the Android phone
+/// (§5.4); the call-audio methods are the exception, they are the Android phone's own picks.
+/// Each page says plainly what its feature can and cannot do on iOS; the wording is part of
+/// the feature.
 
 struct BatterySettingsView: View {
     @Environment(\.appModel) private var model
@@ -178,6 +180,55 @@ struct QuickRepliesView: View {
         }
         .keyboardDoneButton()
         .navigationTitle("Quick replies")
+    }
+}
+
+/// The call-audio methods (docs/CALL-AUDIO.md): whether call sound is carried by this iPhone
+/// or stays on the Android phone itself, and the named method for each direction. These
+/// pickers used to sit in the Link tab's Call audio section; as settings they live under the
+/// feature's switch now (1.4.6). The post-call feedback questions stay on the Link tab —
+/// they belong to the call that just ended, not to this page.
+struct CallAudioSettingsView: View {
+    @Environment(\.appModel) private var model
+
+    var body: some View { WithPerceptionTracking { bodyContent } }
+
+    private var bodyContent: some View {
+        Form {
+            if let helper = model.status?.helper, helper.methods != nil {
+                Section {
+                    Picker("Call audio on", selection: Binding(get: { helper.fallback == true }, set: { model.setAudioFallback($0) })) {
+                        Text("This iPhone").tag(false)
+                        Text("The Android phone itself").tag(true)
+                    }
+                    .disabled(!model.linkState.isConnected)
+                    if helper.fallback == true {
+                        Text("You answer, place and end calls here, but you hear and speak on the Android phone itself. Use this when no call-audio method works.")
+                            .font(.footnote).foregroundStyle(.orange)
+                    } else {
+                        Picker("Your voice method", selection: Binding(get: { AudioMethodOptions.selection(helper, dir: "inject") }, set: { model.setAudioMethod(dir: "inject", $0) })) {
+                            ForEach(AudioMethodOptions.options(helper, dir: "inject"), id: \.self) { id in
+                                Text(id == "auto" ? String(localized: "Automatic") : id).tag(id)
+                            }
+                        }
+                        .disabled(!model.linkState.isConnected)
+                        Picker("Their voice method", selection: Binding(get: { AudioMethodOptions.selection(helper, dir: "capture") }, set: { model.setAudioMethod(dir: "capture", $0) })) {
+                            ForEach(AudioMethodOptions.options(helper, dir: "capture"), id: \.self) { id in
+                                Text(id == "auto" ? String(localized: "Automatic") : id).tag(id)
+                            }
+                        }
+                        .disabled(!model.linkState.isConnected)
+                    }
+                } footer: {
+                    Text("“Automatic” leaves the method choice to the Android phone.")
+                }
+            } else {
+                Section {
+                    Text("Link the phones to see the call-audio methods.")
+                }
+            }
+        }
+        .navigationTitle("Call-audio methods")
     }
 }
 

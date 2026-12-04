@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Settings live under their switch** — the iPhone control panel no longer
+  gathers the settings of whichever features are on into one “Feature
+  settings” section at the bottom of the panel. While a feature's switch is
+  on, a Settings row sits directly under that switch and opens that
+  feature's own settings page (battery alerts, far-away alert, night rule,
+  SIM ringtones, quick replies, update check). The settings themselves are
+  unchanged — same values, same defaults — only where they are reached from.
+- **Call-audio methods moved into the panel** — the “Call audio on” picker
+  and the two voice-method pickers are settings of the Call-audio methods
+  feature, so they no longer sit in the Link tab's Call audio section: they
+  are on that feature's settings page, under its switch in the control
+  panel. The Link tab keeps the quick and status surfaces — the phone and
+  antenna status, the phone tools, file sending, the audio helper's status,
+  and the post-call feedback questions, which belong to the call that just
+  ended and stay where the call happened.
+
 ## 1.4.4 — 2026-12-04
 
 - **Carrier codes: which ones work where, said on the card** — the Phone

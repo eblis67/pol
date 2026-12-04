@@ -213,8 +213,10 @@ struct LinkView: View {
                                 }
                             }
                         }
-                        // Call-audio methods + fallback + feedback (docs/CALL-AUDIO.md): the callAudio panel
-                        // feature; nothing of it shows while the feature is off.
+                        // Post-call feedback for the call-audio methods (docs/CALL-AUDIO.md): asked here,
+                        // where the call just happened — it belongs to the call that just ended. The
+                        // methods themselves are settings: they sit under the feature's switch in the
+                        // control panel (CallAudioSettingsView, 1.4.6).
                         if model.features.isOn(Feature.callAudio) {
                             if model.audioFeedbackPending {
                                 LabeledContent("Could the other side hear you?") {
@@ -240,30 +242,6 @@ struct LinkView: View {
                             } else if model.audioFeedbackThanks {
                                 Text("Thanks — the Android phone remembers that for its next calls.")
                                     .font(.footnote).foregroundStyle(.secondary)
-                            }
-                            if s.helper.methods != nil {
-                                Picker("Call audio on", selection: Binding(get: { s.helper.fallback == true }, set: { model.setAudioFallback($0) })) {
-                                    Text("This iPhone").tag(false)
-                                    Text("The Android phone itself").tag(true)
-                                }
-                                .disabled(!model.linkState.isConnected)
-                                if s.helper.fallback == true {
-                                    Text("You answer, place and end calls here, but you hear and speak on the Android phone itself. Use this when no call-audio method works.")
-                                        .font(.footnote).foregroundStyle(.orange)
-                                } else {
-                                    Picker("Your voice method", selection: Binding(get: { AudioMethodOptions.selection(s.helper, dir: "inject") }, set: { model.setAudioMethod(dir: "inject", $0) })) {
-                                        ForEach(AudioMethodOptions.options(s.helper, dir: "inject"), id: \.self) { id in
-                                            Text(id == "auto" ? String(localized: "Automatic") : id).tag(id)
-                                        }
-                                    }
-                                    .disabled(!model.linkState.isConnected)
-                                    Picker("Their voice method", selection: Binding(get: { AudioMethodOptions.selection(s.helper, dir: "capture") }, set: { model.setAudioMethod(dir: "capture", $0) })) {
-                                        ForEach(AudioMethodOptions.options(s.helper, dir: "capture"), id: \.self) { id in
-                                            Text(id == "auto" ? String(localized: "Automatic") : id).tag(id)
-                                        }
-                                    }
-                                    .disabled(!model.linkState.isConnected)
-                                }
                             }
                         }
                     } header: {
@@ -499,15 +477,17 @@ struct ControlPanelView: View {
         return "Pol \(v)"
     }
 
-    /// The 1.4 features whose switch is on: their settings pages are offered below the switches.
-    private var configurable: [String] {
-        [Feature.batteryAlerts, Feature.farAwayAlert, Feature.nightRule, Feature.simRingtones, Feature.quickReplies,
-         Feature.updateCheck]
-            .filter { model.features.isOn($0) }
+    /// The features that have settings of their own. While such a feature's switch is on, its
+    /// settings row sits directly under its switch — the settings belong to the switch, not to a
+    /// separate section further down the panel (the owner's ask, 1.4.6).
+    private func hasSettings(_ id: String) -> Bool {
+        [Feature.callAudio, Feature.batteryAlerts, Feature.farAwayAlert, Feature.nightRule,
+         Feature.simRingtones, Feature.quickReplies, Feature.updateCheck].contains(id)
     }
 
     @ViewBuilder private func settingsView(_ id: String) -> some View {
         switch id {
+        case Feature.callAudio: CallAudioSettingsView()
         case Feature.batteryAlerts: BatterySettingsView()
         case Feature.farAwayAlert: FarAwaySettingsView()
         case Feature.nightRule: NightSettingsView()
@@ -573,24 +553,20 @@ struct ControlPanelView: View {
                         Label(title(id), systemImage: icon(id))
                     }
                     .tint(.green)
-                }
-            } footer: {
-                Text("Features are off until you switch them on. A switch applies on both phones; while the phones are not linked, it applies when they link again.")
-            }
-            if !configurable.isEmpty {
-                Section {
-                    ForEach(configurable, id: \.self) { id in
+                    // The feature's settings live under its own switch: the row appears while the
+                    // switch is on and opens that feature's settings page.
+                    if hasSettings(id), model.features.isOn(id) {
                         NavigationLink {
                             settingsView(id)
                         } label: {
-                            Label(title(id), systemImage: icon(id))
+                            Text("Settings")
+                                .foregroundStyle(.secondary)
+                                .padding(.leading, 36)
                         }
                     }
-                } header: {
-                    Text("Feature settings")
-                } footer: {
-                    Text("A feature's settings appear here while its switch is on. They are kept on this iPhone only.")
                 }
+            } footer: {
+                Text("Features are off until you switch them on. A switch applies on both phones; while the phones are not linked, it applies when they link again. While a feature is on, its settings appear under its switch.")
             }
             Section {
                 Text(verbatim: versionLine)
