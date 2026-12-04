@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.4.4 — 2026-12-04
+
 - **Carrier codes: which ones work where, said on the card** — the Phone
   tools card on the iPhone now says it in its footer, next to the cost
   warning it already had: codes that answer right away, like a balance
