@@ -179,16 +179,26 @@ private fun transferableName(raw: String, used: MutableSet<String>): String {
 object LocalAddress {
     fun current(): InetAddress? {
         val ifaces = try { NetworkInterface.getNetworkInterfaces().toList() } catch (t: Throwable) { return null }
+        var hotspot: InetAddress? = null
         var fallback: InetAddress? = null
         for (ni in ifaces) {
             if (!ni.isUp || ni.isLoopback) continue
+            // Rank by role, like iOS does (Wi-Fi station first, then the hotspot bridge): the station
+            // interface is the address a peer on the same network can dial, while the hotspot and
+            // secondary interfaces (ap*, swlan*) carry their own subnet — advertising one of those on
+            // a shared network gives the peer an address its packets can never reach, and the transfer
+            // dies at the connect with a bare "io". Enumeration order alone cannot be trusted to put
+            // the station first, so a station address wins wherever it appears in the walk.
+            val station = ni.name.startsWith("wlan")
+            val softAp = ni.name.startsWith("ap") || ni.name.startsWith("swlan")
             for (a in ni.inetAddresses.toList()) {
                 if (a !is Inet4Address || a.isLoopbackAddress || !a.isSiteLocalAddress) continue
-                if (ni.name.startsWith("wlan") || ni.name.startsWith("ap") || ni.name.startsWith("swlan")) return a
-                if (fallback == null) fallback = a
+                if (station) return a
+                if (softAp) { if (hotspot == null) hotspot = a }
+                else if (fallback == null) fallback = a
             }
         }
-        return fallback
+        return hotspot ?: fallback
     }
 }
 
