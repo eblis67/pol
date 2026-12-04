@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.4.5 — 2026-12-04
+
 - **Settings live under their switch** — the iPhone control panel no longer
   gathers the settings of whichever features are on into one “Feature
   settings” section at the bottom of the panel. While a feature's switch is
