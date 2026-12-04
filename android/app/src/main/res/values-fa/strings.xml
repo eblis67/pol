@@ -74,7 +74,7 @@
     <string name="files_progress">%1$s از %2$s · ‏%3$d٪</string>
     <string name="files_cancel">لغو انتقال</string>
     <string name="files_note_sent">ارسال شد و دستگاه دیگر تأییدش کرد.</string>
-    <string name="files_note_received">دریافت شد.</string>
+    <string name="files_note_received">دریافت شد. عکس‌ها و ویدیوها در گالری هستند؛ فایل‌های دیگر در دانلودها.</string>
     <string name="files_note_declined">رد شد.</string>
     <string name="files_note_cancelled">انتقال لغو شد.</string>
     <string name="files_note_error">انتقال ناموفق بود</string>

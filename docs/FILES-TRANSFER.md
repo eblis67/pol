@@ -15,8 +15,15 @@ the Android client share the same shape (`ext/FilesHost.kt` stores/sources, `ext
 engines, a Files card in the main UI); the iPhone app has the TCP engines in PolCore
 (`FilesTransferEngine.swift`, over a blocking stream the app adapts from `NWConnection`/`NWListener`) and its
 host in `Model/FilesFeature.swift`, with a Files section on the Link tab. Received files land in each app's own
-folder (Android: the app-specific external `received` folder; iOS: Application Support `PolReceived`), never
-in shared storage. `dry` test links get in-memory stores only, and no offer notification (EXTENDING.md rule 5).
+folder first (Android: the app-specific external `received` folder; iOS: Application Support `PolReceived`) —
+that folder is the resume store — and when a receive completes they are also published where the owner can
+see them: on iOS, photos and videos to the Photos library (add-only permission) and every file to the app's
+Documents folder (shown by the Files app), with the Link tab's received list offering a share sheet per file;
+on Android, photos and videos to the gallery (Pictures/Pol, Movies/Pol) and other files to Downloads
+(Download/Pol) through MediaStore (`ReceivedPublisher` in each app's `ext/FilesHost.kt`; on iOS,
+`ReceivedPublisher` in `Model/FilesFeature.swift`). Publishing is best-effort: a denied permission leaves the
+file in the store and the in-app list. `dry` test links get in-memory stores only, and no offer notification
+(EXTENDING.md rule 5).
 
 ## Flow
 

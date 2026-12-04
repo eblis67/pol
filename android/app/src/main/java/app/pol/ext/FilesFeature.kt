@@ -63,7 +63,12 @@ class FilesFeature(private val app: PolApp, private val hub: Hub, val ext: Files
         ext.onReceived = { _, tid, outcome ->
             when {
                 outcome.error != null -> finish(tid, Note.ERROR, outcome.error)
-                outcome.allOk -> finish(tid, Note.RECEIVED)
+                outcome.allOk -> {
+                    // The received folder is app-private: without this the files would be invisible
+                    // outside the app (never in the gallery, never in Downloads).
+                    ReceivedPublisher.publish(app, receivedDir(), outcome.files.filter { it.ok }.map { it.name })
+                    finish(tid, Note.RECEIVED)
+                }
                 else -> finish(tid, Note.ERROR, "checksum")
             }
         }

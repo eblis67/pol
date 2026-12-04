@@ -48,6 +48,12 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Files you send move directly between this iPhone and your Android phone over your Wi-Fi.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Pol saves photos and videos you receive from your Android phone to your photo library, so you can find them in Photos.</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Your voice is sent to the Android phone during calls.</string>
 	<key>NSUserActivityTypes</key>

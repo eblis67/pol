@@ -352,6 +352,10 @@
 "Transfer cancelled." = "انتقال لغو شد.";
 "Declined." = "رد شد.";
 "Received." = "دریافت شد.";
+"Received. Photos and videos are in the Photos app; files are in the list below and in the Files app." = "دریافت شد. عکس‌ها و ویدیوها در برنامه Photos هستند؛ فایل‌ها در فهرست پایین و در برنامه Files.";
+"Received. Some photos are in the Photos app; everything is in the list below and in the Files app." = "دریافت شد. بعضی عکس‌ها در برنامه Photos هستند؛ همه فایل‌ها در فهرست پایین و در برنامه Files.";
+"Received. Photos access was not given, so pictures are in the list below and in the Files app." = "دریافت شد. دسترسی به Photos داده نشد، پس عکس‌ها در فهرست پایین و در برنامه Files هستند.";
+"Received. Files are in the list below and in the Files app." = "دریافت شد. فایل‌ها در فهرست پایین و در برنامه Files هستند.";
 "Sent and confirmed by the Android phone." = "ارسال شد و گوشی اندروید تأییدش کرد.";
 "No local network found: put both devices on the same Wi-Fi, or connect one to the other's hotspot, then try again." = "شبکه محلی پیدا نشد: هر دو دستگاه را روی یک Wi-Fi بگذارید، یا یکی را به هات‌اسپات دیگری وصل کنید و دوباره تلاش کنید.";
 "File transfer" = "انتقال فایل";

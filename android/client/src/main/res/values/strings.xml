@@ -53,7 +53,7 @@
     <string name="files_progress">%1$s of %2$s · %3$d%%</string>
     <string name="files_cancel">Cancel transfer</string>
     <string name="files_note_sent">Sent and confirmed by the Android phone.</string>
-    <string name="files_note_received">Received.</string>
+    <string name="files_note_received">Received. Photos and videos are in the gallery; other files are in Downloads.</string>
     <string name="files_note_declined">Declined.</string>
     <string name="files_note_cancelled">Transfer cancelled.</string>
     <string name="files_note_error">Transfer failed</string>

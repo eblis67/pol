@@ -1,6 +1,8 @@
 import Foundation
 import Network
+import Photos
 import PolCore
+import UniformTypeIdentifiers
 import UserNotifications
 #if canImport(CryptoKit)
 import CryptoKit
@@ -12,7 +14,9 @@ import Crypto
 /// The sealed session carries the negotiation; the bytes move over a short-lived TCP connection on the same
 /// Wi-Fi (or hotspot) as `NWConnection` / `NWListener`, sealed with the one-time keys the extension derives.
 /// Mirrors the Android apps' FilesFeature: an offer is never accepted on its own — the owner taps Receive —
-/// progress is one state on the model, and received files land in the app's own folder.
+/// progress is one state on the model, and received files land in the app's own folder first (the resume
+/// store), then are published where the owner can actually see them: photos and videos to the Photos
+/// library, everything to the app's Documents folder (the Files app) and the tappable list in the Link tab.
 
 /// What the Link tab shows of an incoming offer.
 struct FilesIncomingOffer {
@@ -268,6 +272,90 @@ private func sha256(of url: URL) throws -> String {
     return Data(h.finalize()).base64URL()
 }
 
+/// Publishes freshly received files where the owner can see them (the store folder is an app-private
+/// resume cache, invisible outside the app): photos and videos go to the Photos library, and every file
+/// is copied to the app's Documents folder, which the Files app shows. Best-effort throughout: a denied
+/// Photos permission or a failed copy never loses a file — it stays in the store and in the Link tab list,
+/// and the returned note says honestly where things ended up.
+enum ReceivedPublisher {
+    struct Outcome {
+        var mediaSaved = 0        // photos/videos now in the Photos library
+        var mediaKeptInApp = 0    // media that could not go to Photos (no permission, or a save failed)
+        var filesCopied = 0       // files now in Documents (the Files app)
+
+        var note: String {
+            if mediaSaved > 0 && mediaKeptInApp == 0 {
+                return String(localized: "Received. Photos and videos are in the Photos app; files are in the list below and in the Files app.")
+            }
+            if mediaSaved > 0 {
+                return String(localized: "Received. Some photos are in the Photos app; everything is in the list below and in the Files app.")
+            }
+            if mediaKeptInApp > 0 {
+                return String(localized: "Received. Photos access was not given, so pictures are in the list below and in the Files app.")
+            }
+            return String(localized: "Received. Files are in the list below and in the Files app.")
+        }
+    }
+
+    /// Documents/PolReceived — with UIFileSharingEnabled the owner can browse it in the Files app.
+    static var documentsDir: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = docs.appendingPathComponent("PolReceived", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    static func publish(_ names: [String], fromDir storeDir: URL) -> Outcome {
+        var out = Outcome()
+        var media: [(name: String, url: URL, isVideo: Bool)] = []
+        for name in names {
+            let src = storeDir.appendingPathComponent(name)
+            guard FileManager.default.fileExists(atPath: src.path) else { continue }
+            let dst = documentsDir.appendingPathComponent(name)
+            do {
+                if FileManager.default.fileExists(atPath: dst.path) { try FileManager.default.removeItem(at: dst) }
+                try FileManager.default.copyItem(at: src, to: dst)
+                out.filesCopied += 1
+            } catch { /* the store copy remains; the in-app list still reaches it */ }
+            if let type = UTType(filenameExtension: src.pathExtension),
+               type.conforms(to: .image) || type.conforms(to: .movie) {
+                media.append((name, src, type.conforms(to: .movie)))
+            }
+        }
+        guard !media.isEmpty else { return out }
+        // Add-only access, asked for the first time a photo or video actually arrives. This runs on a
+        // background task, so waiting for the answer (and for the save) is fine — with a timeout, so a
+        // dismissed prompt can never hang the feature.
+        var status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        if status == .notDetermined {
+            let asked = DispatchSemaphore(value: 0)
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { s in status = s; asked.signal() }
+            _ = asked.wait(timeout: .now() + 120)
+            status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        }
+        guard status == .authorized || status == .limited else {
+            out.mediaKeptInApp = media.count
+            return out
+        }
+        let saved = DispatchSemaphore(value: 0)
+        var savedCount = 0
+        PHPhotoLibrary.shared().performChanges {
+            for item in media {
+                let request = PHAssetCreationRequest.forAsset()
+                request.addResource(with: item.isVideo ? .video : .photo, fileURL: item.url, options: nil)
+                savedCount += 1
+            }
+        } completionHandler: { ok, _ in
+            if !ok { savedCount = 0 }
+            saved.signal()
+        }
+        _ = saved.wait(timeout: .now() + 120)
+        out.mediaSaved = savedCount
+        out.mediaKeptInApp = media.count - savedCount
+        return out
+    }
+}
+
 // MARK: - the feature
 
 @MainActor
@@ -508,10 +596,32 @@ final class FilesFeature {
             refreshReceived()
             ext?.sendDone(session, tid: tid, files: outcome.files.count, bytes: outcome.bytes)
             model.filesNote = String(localized: "Received.")
+            // The store is a resume cache inside the app's sandbox: on its own the owner would never
+            // see the files anywhere. Publish them (Photos library + Documents) and then say where
+            // they went; publishing never fails the transfer — the files stay listed here regardless.
+            let names = outcome.files.filter { $0.ok }.map { $0.name }
+            let storeDir = store.dir
+            Task.detached(priority: .userInitiated) {
+                let published = ReceivedPublisher.publish(names, fromDir: storeDir)
+                Task { @MainActor [weak self] in
+                    guard let self, model.filesPhase == nil else { return }
+                    model.filesNote = published.note
+                    refreshReceived()
+                }
+            }
         } else {
             if let error = outcome.error { ext?.sendError(session, tid: tid, code: error) }
             model.filesNote = String(localized: "Transfer failed: \(outcome.error ?? "checksum")")
         }
+    }
+
+    /// The user-visible copy of a received file (Documents), falling back to the store copy: what the
+    /// received list opens and shares.
+    func publishedURL(for name: String) -> URL? {
+        let published = ReceivedPublisher.documentsDir.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: published.path) { return published }
+        let stored = store.dir.appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: stored.path) ? stored : nil
     }
 
     func decline() {

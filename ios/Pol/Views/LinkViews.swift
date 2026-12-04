@@ -1469,7 +1469,19 @@ struct FilesSection: View {
             }
             if !model.filesReceivedNames.isEmpty {
                 Text("Received files").font(.subheadline).foregroundStyle(.secondary)
-                ForEach(model.filesReceivedNames, id: \.self) { name in Text(name).font(.footnote) }
+                ForEach(model.filesReceivedNames, id: \.self) { name in
+                    if let url = model.receivedFileURL(name) {
+                        ShareLink(item: url) {
+                            HStack {
+                                Text(name).font(.footnote)
+                                Spacer()
+                                Image(systemName: "square.and.arrow.up").font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }.buttonStyle(.plain)
+                    } else {
+                        Text(name).font(.footnote)
+                    }
+                }
             }
         } header: {
             Text("Files")

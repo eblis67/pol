@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+## 1.4.7 — 2026-12-04
+
+- **Received files are now somewhere you can see them** — a completed
+  transfer used to end in each app's private folder: the iPhone kept
+  received files in its app sandbox (never in Photos, never in Files, the
+  Link tab listed only their names) and the Android apps kept them in the
+  app-specific folder no gallery or file manager shows. The transfer
+  itself worked; the files were just invisible. Now, when a receive
+  finishes: on the iPhone, photos and videos are saved to the Photos
+  library (iOS asks for add-only permission the first time) and every
+  file is copied to the app's Documents folder, which the Files app
+  shows; the received list in the Link tab opens a share sheet per file.
+  On Android, photos and videos are published to the gallery
+  (Pictures/Pol, Movies/Pol) and other files to Downloads (Download/Pol)
+  through MediaStore, and the "Received." note says where they went.
+  The private folder stays as the resume store, and publishing is
+  best-effort — a denied permission never loses a file.
+- **The Files section no longer cries "(older build)" after a link
+  flap** — when the link dropped and recovered on the same connection,
+  the iPhone forgot the phone's extension caps (they are re-learned from
+  status messages) while the phone, seeing an unchanged status, did not
+  re-send one — so the section could claim the phone was too old and
+  refuse to send until some unrelated status change. The iPhone now
+  re-applies the last status' caps as soon as the link is back.
+
 ## 1.4.6 — 2026-12-04
 
 - **Find my phone and the far-away alert are one panel switch now** — the

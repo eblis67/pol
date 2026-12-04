@@ -419,6 +419,8 @@ final class AppModel {
         f.send(picked)
     }
 
+    /// Where a received file can be opened/shared from (its published Documents copy when there is one).
+    func receivedFileURL(_ name: String) -> URL? { filesFeature?.publishedURL(for: name) }
     func acceptFiles() { filesFeature?.accept() }
     func declineFiles() { filesFeature?.decline() }
     func cancelFiles() { filesFeature?.cancel() }
@@ -1000,6 +1002,11 @@ final class AppModel {
             // Before the sync: it carries what the extensions speak.
             extensionPort.isUp = true
             extensions.linkUp(extensionPort)
+            // linkUp forgets the phone's caps; re-apply the last status' at once. A link that flapped
+            // and recovered on the same connection may not earn a fresh status from the phone (its
+            // status is unchanged, so it is not re-sent), and without this the Files section would
+            // read "(older build)" — and refuse to send — until some unrelated status change.
+            extensions.peerCaps(data.lastStatus?.caps)
             lastError = nil
             requestSync()
             flushOutbox()

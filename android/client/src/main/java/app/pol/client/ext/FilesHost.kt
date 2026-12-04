@@ -1,18 +1,30 @@
 package app.pol.client.ext
 
+import android.Manifest
 import android.content.ContentResolver
+import android.content.ContentValues
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.webkit.MimeTypeMap
+import androidx.core.content.ContextCompat
 import app.pol.core.Bytes
 import app.pol.core.ext.FilesCodec
 import app.pol.core.ext.FilesSource
 import app.pol.core.ext.FilesStore
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.security.MessageDigest
+import java.util.concurrent.Executors
 
 /**
  * The host side of `x.tether.files` (protocol §7.10) for this app: where received files live, what picked files
@@ -177,5 +189,72 @@ object LocalAddress {
             }
         }
         return fallback
+    }
+}
+
+/**
+ * Publishes freshly received files where the owner can actually see them. The received folder is
+ * app-private (under Android/data), so on its own a received photo never appears in the gallery and a
+ * document sits where no file manager looks. On Android 10+ every completed file is also written
+ * through MediaStore — photos into Pictures/Pol, videos into Movies/Pol (both show in the gallery),
+ * everything else into Download/Pol (Downloads). On older Android the same public folders are used
+ * when the storage permission is already held. Best-effort throughout: a failure leaves the file in
+ * the received folder and in the app's received list, and never fails the transfer itself.
+ */
+object ReceivedPublisher {
+    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "files-publish").apply { isDaemon = true } }
+
+    fun publish(context: Context, dir: File, names: List<String>) {
+        if (names.isEmpty()) return
+        val appContext = context.applicationContext
+        io.execute { for (name in names) runCatching { publishOne(appContext, File(dir, name)) } }
+    }
+
+    private fun publishOne(context: Context, file: File) {
+        if (!file.isFile) return
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
+            ?: "application/octet-stream"
+        if (Build.VERSION.SDK_INT >= 29) publishViaStore(context, file, mime) else publishLegacy(context, file, mime)
+    }
+
+    private fun publishViaStore(context: Context, file: File, mime: String) {
+        val (collection, relativePath) = when {
+            mime.startsWith("image/") ->
+                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to "Pictures/Pol"
+            mime.startsWith("video/") ->
+                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to "Movies/Pol"
+            else ->
+                MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to "Download/Pol"
+        }
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(collection, values) ?: return
+        try {
+            val out = resolver.openOutputStream(uri) ?: throw IOException("no output stream for $uri")
+            out.use { o -> file.inputStream().use { it.copyTo(o) } }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        } catch (t: Throwable) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw t
+        }
+    }
+
+    private fun publishLegacy(context: Context, file: File, mime: String) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            != PackageManager.PERMISSION_GRANTED) return
+        val base = when {
+            mime.startsWith("image/") -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+            mime.startsWith("video/") -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
+            else -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        }
+        val dir = File(base, "Pol").apply { mkdirs() }
+        val target = File(dir, file.name)
+        file.copyTo(target, overwrite = true)
+        MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), null, null)
     }
 }
