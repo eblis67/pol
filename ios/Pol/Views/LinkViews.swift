@@ -314,6 +314,9 @@ struct LinkView: View {
                 DeveloperSection()
                 #endif
             }
+            // A Done button above the keyboard for this tab's fields (the carrier-code
+            // field's keyboard had no way to put it away).
+            .keyboardDoneButton()
             #if DEBUG
             // -PolDemoVPN: start scrolled to the VPN section (screenshots).
             .onAppear {
@@ -1051,7 +1054,7 @@ struct PhoneToolsSection: View {
                     TextField("*123#", text: $code)
                         .keyboardType(.numbersAndPunctuation).autocorrectionDisabled().textInputAutocapitalization(.never)
                         .font(.body.monospaced())
-                    Button("Send") { model.sendUssd(code, sub: chosenSub) }
+                    Button("Send") { hideKeyboard(); model.sendUssd(code, sub: chosenSub) }
                         .disabled(!UssdCode.isValid(code.trimmingCharacters(in: .whitespaces)) || model.ussdPending || !model.linkState.isConnected)
                 }
                 if status.sims.count > 1 {
@@ -1085,7 +1088,7 @@ struct PhoneToolsSection: View {
         } header: {
             Text("Phone tools")
         } footer: {
-            Text("Carrier codes are sent from the Android phone's SIM and may cost money. Find phone rings the Android phone loudly for up to 30 seconds, until it is unlocked or you switch it off.")
+            Text("Carrier codes are sent from the Android phone's SIM and may cost money. Codes that answer right away, like a balance check, work here; menu codes that ask you to reply must be dialed on the Android phone itself. Find phone rings the Android phone loudly for up to 30 seconds, until it is unlocked or you switch it off.")
         }
     }
 }

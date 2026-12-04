@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Carrier codes: which ones work where, said on the card** — the Phone
+  tools card on the iPhone now says it in its footer, next to the cost
+  warning it already had: codes that answer right away, like a balance
+  check, work here; menu codes that ask you to reply must be dialed on the
+  Android phone itself. The Android client's carrier-code screen says the
+  same at the top, in both languages. A menu code sent from an app is
+  refused by some carriers, and Android gives an app no way to answer a
+  live USSD menu — so the card now sets that expectation before the code
+  is sent, not after it fails.
+- **A Done button above the keyboard** — the carrier-code field's keyboard
+  had no way to put it away. The whole Link tab (the carrier-code field
+  and the VPN-bypass site field) and the Quick replies editor now carry
+  the same “Done” button above the keyboard that the contact and message
+  forms already had, and tapping Send on a carrier code puts the keyboard
+  away too.
+
 ## 1.4.3 — 2026-12-04
 
 - **Home-screen widget removed** — the widget added in 1.4.0 is gone again.

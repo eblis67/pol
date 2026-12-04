@@ -229,7 +229,7 @@
     <string name="call_on_other_device">Call on another device</string>
     <string name="ussd_button">USSD codes</string>
     <string name="ussd_title">Carrier codes (USSD)</string>
-    <string name="ussd_note">Runs a code like *123# on the Android phone\'s SIM and shows the carrier\'s answer. One answer per code: to answer a menu, type your choice and Pol sends a new code that carries it (*123# then 2 sends *123*2#), which most carriers accept.</string>
+    <string name="ussd_note">Runs a code like *123# on the Android phone\'s SIM and shows the carrier\'s answer. One answer per code: to answer a menu, type your choice and Pol sends a new code that carries it (*123# then 2 sends *123*2#), which most carriers accept. Codes that answer at once, like a balance check, work right here; menu codes that ask for a reply must be dialed on the Android phone itself.</string>
     <string name="ussd_hint">Code, like *123#</string>
     <string name="ussd_send">Send</string>
     <string name="ussd_waiting">Waiting for the carrier\'s answer to %1$s…</string>

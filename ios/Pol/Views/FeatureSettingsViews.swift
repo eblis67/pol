@@ -176,6 +176,7 @@ struct QuickRepliesView: View {
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
+        .keyboardDoneButton()
         .navigationTitle("Quick replies")
     }
 }
