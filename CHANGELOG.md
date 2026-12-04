@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.4.3 — 2026-12-04
+
 - **Home-screen widget removed** — the widget added in 1.4.0 is gone again.
   It read its facts from an app group, and an app group only comes with a
   paid Apple Developer signing; with the free-account sideload signing Pol
