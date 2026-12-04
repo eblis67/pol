@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 1.4.8 — 2026-12-04
+
+- **Fixed iPhone → Android file sends failing with "(io)" on a shared
+  Wi-Fi** — the Android side chose the address it advertises for the
+  file channel by taking the first `wlan`/`ap`/`swlan` interface the OS
+  happened to enumerate. On phones where a hotspot or secondary
+  interface (its own subnet) enumerates before the Wi-Fi station
+  interface, the phone bound its listener to that address and
+  advertised it: the iPhone then tried to dial an address its packets
+  can never reach, its connect failed, and the phone showed the
+  relayed "io". Android → iPhone sends were unaffected (the iPhone
+  advertises its Wi-Fi address first), which made the failure look
+  one-directional. The Android apps now rank interfaces by role —
+  Wi-Fi station first, hotspot second, anything else last — the same
+  order the iPhone already used, so the advertised address is the one
+  the peer can actually reach. No protocol change; the address is
+  still chosen fresh at every accept.
+
 ## 1.4.7 — 2026-12-04
 
 - **Received files are now somewhere you can see them** — a completed
