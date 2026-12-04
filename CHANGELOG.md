@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.4.6 — 2026-12-04
+
 - **Find my phone and the far-away alert are one panel switch now** — the
   two switches became a single "Find & left-behind alerts" switch. Its
   settings — the row under its switch on the iPhone, the two part-switches
