@@ -1032,7 +1032,7 @@ final class AppModel {
 
     /// One of the Live Activity's inputs changed (docs/LIVE-ACTIVITY.md): let its controller
     /// re-decide. Cheap when nothing changed — the policy compares states.
-    func refreshLiveActivity() { liveActivity.refresh(from: self); WidgetBridge.refresh(from: self) }
+    func refreshLiveActivity() { liveActivity.refresh(from: self) }
 
     func linkFailed(_ reason: String) {
         AppEvents.shared.add("link failed: \(reason)")

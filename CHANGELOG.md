@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Home-screen widget removed** — the widget added in 1.4.0 is gone again.
+  It read its facts from an app group, and an app group only comes with a
+  paid Apple Developer signing; with the free-account sideload signing Pol
+  is installed with, the entitlement is dropped, so the widget could only
+  ever show its "Open Pol to pair" placeholder. Rather than keep a widget
+  that cannot work on the owner's phone, the extension, its app-side bridge
+  and the shared store are removed, and the app group goes with them. The
+  Lock Screen Live Activity — which shows the same facts (the Android
+  phone's carriers, battery and link) through ActivityKit and never needed
+  the group — is unchanged.
+
 ## 1.4.2 — 2026-12-04
 
 - **Update check** — a new panel switch («بررسی به‌روزرسانی»), off until switched

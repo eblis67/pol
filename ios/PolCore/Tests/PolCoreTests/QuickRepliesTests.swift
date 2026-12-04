@@ -23,16 +23,3 @@ final class QuickRepliesTests: XCTestCase {
         XCTAssertEqual(QuickReplies.effective(["بعداً زنگ می‌زنم"]), ["بعداً زنگ می‌زنم"])
     }
 }
-
-/// The widget's shared value: a `PhoneLiveState` plus its writing time, as JSON.
-final class WidgetStateTests: XCTestCase {
-    func testRoundTrip() throws {
-        let sim = PhoneLiveState.Sim(name: "Irancell", carrier: "Irancell", slot: 0, signal: 3,
-                                     net: "LTE", service: "in", roaming: false, isDefault: true)
-        let state = PhoneLiveState(device: "realme C51", battery: 42, charging: true,
-                                   sims: [sim], linked: true, call: nil)
-        let wrapped = HubWidgetState(state: state, updatedAt: Date(timeIntervalSince1970: 1_700_000_000))
-        let data = try JSONEncoder().encode(wrapped)
-        XCTAssertEqual(try JSONDecoder().decode(HubWidgetState.self, from: data), wrapped)
-    }
-}
