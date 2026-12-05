@@ -196,11 +196,13 @@
         </activity>
 
         <!-- Pol's own inbox (conversation list + thread); opened from the home screen and from
-             the incoming-text notification, never by other apps. -->
+             the incoming-text notification, never by other apps. Standard launch mode on
+             purpose: the list, a conversation and the composer are separate instances on the
+             back stack, so Back from a conversation returns to the list (singleTop collapsed
+             them into one instance and Back left the inbox altogether). -->
         <activity
             android:name=".ui.SmsActivity"
-            android:exported="false"
-            android:launchMode="singleTop" />
+            android:exported="false" />
 
         <!-- Pol's own Recents and Contacts (call history + address book); opened from the home
              screen, never by other apps. -->

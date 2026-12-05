@@ -108,16 +108,23 @@ class RecentsActivity : Activity() {
 
     private fun callRow(e: CallEntry, simNames: Map<Int, String>): View {
         val dir = callDirection(e.type)
+        // The same flat list style as the inbox: a round avatar, then the name/time and detail.
+        val display = e.name ?: nameOf(e.num) ?: e.num.ifEmpty { getString(R.string.unknown_caller) }
         val row = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(16).toFloat() }
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(10))
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
             if (e.num.isNotBlank()) setOnClickListener { NumberActions.show(this@RecentsActivity, e.num) }
+        }
+        row.addView(avatarCircle(display, e.num))
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(TextView(this).apply {
-            text = e.name ?: nameOf(e.num) ?: e.num.ifEmpty { getString(R.string.unknown_caller) }
+            text = display
             textSize = 16f; setTypeface(typeface, Typeface.BOLD)
             // A missed call is the one row the owner must not skim past: it takes the alarm colour.
             setTextColor(color(if (dir == CallDirection.MISSED) R.color.bad else R.color.text))
@@ -127,7 +134,8 @@ class RecentsActivity : Activity() {
         top.addView(TextView(this).apply {
             text = whenText(e.date); textSize = 12f; setTextColor(color(R.color.muted))
         })
-        row.addView(top)
+        texts.addView(top)
+        row.addView(texts)
         val parts = ArrayList<String>()
         parts += getString(when (dir) {
             CallDirection.INCOMING -> R.string.calls_incoming
@@ -137,7 +145,7 @@ class RecentsActivity : Activity() {
         })
         if (dir != CallDirection.MISSED && e.dur > 0) parts += formatCallDuration(e.dur)
         e.sub?.let { simNames[it] }?.takeIf { it.isNotBlank() }?.let { parts += it }
-        row.addView(TextView(this).apply {
+        texts.addView(TextView(this).apply {
             text = parts.joinToString(" · ")
             textSize = 13f
             setTextColor(color(if (dir == CallDirection.MISSED) R.color.bad else R.color.muted))

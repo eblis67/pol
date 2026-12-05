@@ -64,9 +64,18 @@ fun Context.round(colorId: Int, sizeDp: Int) = GradientDrawable().apply { shape 
 fun Context.card() = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
     setPadding(dp(16), dp(12), dp(16), dp(12))
-    background = GradientDrawable().apply { setColor(col(R.color.surface)); cornerRadius = dp(16).toFloat() }
+    background = GradientDrawable().apply { setColor(col(R.color.surface)); cornerRadius = dp(24).toFloat() }
     layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
 }
+
+/** Google Messages' avatar tints: a soft pastel picked by a stable key, so a person keeps
+ *  the same colour wherever the app draws them (the hub app picks from the same set). */
+private val AVATAR_TINTS = intArrayOf(
+    0xFFF9AB78.toInt(), 0xFFF28B82.toInt(), 0xFFFDD663.toInt(), 0xFF81C995.toInt(),
+    0xFF78D9EC.toInt(), 0xFFAECBFA.toInt(), 0xFFD7AEFB.toInt(), 0xFFFDCFE8.toInt(),
+)
+
+fun avatarTint(key: String): Int = AVATAR_TINTS[(key.hashCode() and Int.MAX_VALUE) % AVATAR_TINTS.size]
 
 /**
  * A horizontal row. A centred LinearLayout moves a child with uneven top and bottom margins down by half their
@@ -113,8 +122,10 @@ fun Context.avatar(name: String, photo: String?, sizeDp: Int = 40): View {
     }
     return TextView(this).apply {
         text = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#"
-        gravity = Gravity.CENTER; textSize = sizeDp / 2.6f; setTextColor(col(R.color.background))
-        background = round(R.color.accent, sizeDp)
+        gravity = Gravity.CENTER; textSize = sizeDp / 2.6f; setTextColor(col(R.color.avatar_text))
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL; setColor(avatarTint(name)); setSize(dp(sizeDp), dp(sizeDp))
+        }
         layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)).apply { marginEnd = dp(12) }
     }
 }

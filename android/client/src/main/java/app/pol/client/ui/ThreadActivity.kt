@@ -249,9 +249,9 @@ class ThreadActivity : Activity() {
         // The corner on the sender's side is tighter where the next bubble of the run follows (as phones draw runs).
         val tail = if (item.showTime) r else s
         val radii = if (mine) floatArrayOf(r, r, r, r, tail, tail, r, r) else floatArrayOf(r, r, r, r, r, r, tail, tail)
-        val body = label(m.body, if (mine) R.color.background else R.color.text, 16f).apply {
+        val body = label(m.body, if (mine) R.color.bubble_out_text else R.color.text, 16f).apply {
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = GradientDrawable().apply { cornerRadii = radii; setColor(col(if (mine) R.color.accent else R.color.surface)) }
+            background = GradientDrawable().apply { cornerRadii = radii; setColor(col(if (mine) R.color.bubble_out else R.color.surface)) }
             // Links, e-mail addresses and phone numbers, except "numbers" that are dates, versions or amounts.
             text = android.text.SpannableString(m.body).also { sp ->
                 Linkify.addLinks(sp, Linkify.WEB_URLS or Linkify.PHONE_NUMBERS or Linkify.EMAIL_ADDRESSES)

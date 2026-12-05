@@ -89,7 +89,21 @@ class SmsActivity : Activity() {
             setPadding(dp(16), dp(16), dp(16), dp(8))
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         }
-        root.addView(title)
+        if (threadId >= 0) {
+            // A conversation gets a header row with a visible way back to the list. The system
+            // Back button lands there too: the list is a separate instance underneath this one
+            // (standard launch mode — see the manifest note), so finishing here returns to it.
+            val header = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            header.addView(backButton())
+            title.setPadding(0, dp(16), dp(16), dp(8))
+            header.addView(title)
+            root.addView(header)
+        } else {
+            root.addView(title)
+        }
         if (!compose && threadId < 0) root.addView(newMessageButton())
         list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -114,8 +128,8 @@ class SmsActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         readExtras(intent)
-        // The screens are built in onCreate; a notification tap into an already-open list needs
-        // the full screen rebuilt for the conversation (or composer) the intent names.
+        // The screens are built in onCreate; if an intent is ever re-delivered to a running
+        // instance, rebuild the full screen for the conversation (or composer) it names.
         recreate()
     }
 
@@ -176,29 +190,40 @@ class SmsActivity : Activity() {
     }
 
     private fun threadRow(r: SmsThread): View {
+        // Google Messages' list style: a flat row on the plain ground — a round avatar, the
+        // name and time on top, the snippet under it, and the unread count as a blue badge.
+        val display = nameOf(r.addr) ?: r.addr
         val row = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(16).toFloat() }
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(10))
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
             setOnClickListener {
                 startActivity(Intent(this@SmsActivity, SmsActivity::class.java)
                     .putExtra(EXTRA_THREAD, r.thread).putExtra(EXTRA_ADDR, r.addr))
             }
         }
+        row.addView(avatarCircle(display, r.addr))
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(TextView(this).apply {
-            text = nameOf(r.addr) ?: r.addr; textSize = 16f; setTypeface(typeface, Typeface.BOLD)
+            text = display; textSize = 16f; setTypeface(typeface, Typeface.BOLD)
             setTextColor(color(R.color.text)); textAlignment = View.TEXT_ALIGNMENT_VIEW_START
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
         top.addView(TextView(this).apply {
             text = whenText(r.date); textSize = 12f; setTextColor(color(R.color.muted))
         })
-        row.addView(top)
+        texts.addView(top)
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         bottom.addView(TextView(this).apply {
-            text = r.snippet.replace('\n', ' '); textSize = 14f; setTextColor(color(R.color.muted))
+            text = r.snippet.replace('\n', ' '); textSize = 14f
+            // An unread conversation stands out the way Google Messages shows it: darker, bold.
+            if (r.unread > 0) { setTypeface(typeface, Typeface.BOLD); setTextColor(color(R.color.text)) }
+            else setTextColor(color(R.color.muted))
             maxLines = 2; textAlignment = View.TEXT_ALIGNMENT_VIEW_START
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
@@ -209,7 +234,8 @@ class SmsActivity : Activity() {
             minWidth = dp(24); minHeight = dp(24); setPadding(dp(6), 0, dp(6), 0)
             layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) }
         })
-        row.addView(bottom)
+        texts.addView(bottom)
+        row.addView(texts)
         return row
     }
 
@@ -249,26 +275,41 @@ class SmsActivity : Activity() {
         }
         val b = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             background = GradientDrawable().apply {
-                setColor(color(if (incoming) R.color.surface else R.color.accent))
-                cornerRadius = dp(16).toFloat()
+                // Google Messages' bubbles: received in the soft grey container, sent in pale
+                // blue with dark text (deep blue with pale text at night).
+                setColor(color(if (incoming) R.color.surface else R.color.bubble_out))
+                cornerRadius = dp(20).toFloat()
             }
         }
         b.addView(TextView(this).apply {
             text = m.body; textSize = 15f
-            setTextColor(color(if (incoming) R.color.text else R.color.background))
+            setTextColor(color(if (incoming) R.color.text else R.color.bubble_out_text))
             maxWidth = (resources.displayMetrics.widthPixels * 0.78).toInt()
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         })
         b.addView(TextView(this).apply {
             text = whenText(m.date); textSize = 11f
-            setTextColor(color(if (incoming) R.color.muted else R.color.background))
+            setTextColor(color(if (incoming) R.color.muted else R.color.bubble_out_text))
             setPadding(0, dp(4), 0, 0)
             gravity = Gravity.END
         })
         wrap.addView(b)
         return wrap
+    }
+
+    /** The conversation header's way back: a labelled chip at the view-start side. Tapping it
+     *  finishes this conversation instance, which lands on the conversation list underneath. */
+    private fun backButton(): View = TextView(this).apply {
+        text = getString(R.string.back); textSize = 15f
+        setTextColor(color(R.color.text))
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+        background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(20).toFloat() }
+        layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+            marginStart = dp(16); topMargin = dp(10)
+        }
+        setOnClickListener { finish() }
     }
 
     private fun replyRow(): View {
@@ -279,8 +320,8 @@ class SmsActivity : Activity() {
         val edit = EditText(this).apply {
             hint = getString(R.string.sms_reply_hint); textSize = 15f
             setTextColor(color(R.color.text)); setHintTextColor(color(R.color.muted))
-            background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(20).toFloat() }
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(24).toFloat() }
+            setPadding(dp(16), dp(10), dp(16), dp(10))
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             maxLines = 4
         }
@@ -289,7 +330,7 @@ class SmsActivity : Activity() {
         row.addView(Button(this).apply {
             text = getString(R.string.sms_send); isAllCaps = false
             setTextColor(color(R.color.background))
-            background = GradientDrawable().apply { setColor(color(R.color.accent)); cornerRadius = dp(20).toFloat() }
+            background = GradientDrawable().apply { setColor(color(R.color.accent)); cornerRadius = dp(24).toFloat() }
             layoutParams = LinearLayout.LayoutParams(-2, dp(42)).apply { marginStart = dp(8) }
             setPadding(dp(18), 0, dp(18), 0)
             setOnClickListener { sendReply() }
@@ -319,7 +360,7 @@ class SmsActivity : Activity() {
     private fun newMessageButton(): View = Button(this).apply {
         text = getString(R.string.sms_new); isAllCaps = false; textSize = 15f
         setTextColor(color(R.color.background))
-        background = GradientDrawable().apply { setColor(color(R.color.accent)); cornerRadius = dp(20).toFloat() }
+        background = GradientDrawable().apply { setColor(color(R.color.accent)); cornerRadius = dp(24).toFloat() }
         layoutParams = LinearLayout.LayoutParams(-1, dp(46)).apply {
             marginStart = dp(16); marginEnd = dp(16); bottomMargin = dp(4)
         }
@@ -331,8 +372,8 @@ class SmsActivity : Activity() {
     private fun field(hintId: Int, phone: Boolean = false): EditText = EditText(this).apply {
         hint = getString(hintId); textSize = 15f
         setTextColor(color(R.color.text)); setHintTextColor(color(R.color.muted))
-        background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(16).toFloat() }
-        setPadding(dp(14), dp(10), dp(14), dp(10))
+        background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(20).toFloat() }
+        setPadding(dp(16), dp(12), dp(16), dp(12))
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
         textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         if (phone) inputType = InputType.TYPE_CLASS_PHONE
@@ -346,7 +387,7 @@ class SmsActivity : Activity() {
         list.addView(Button(this).apply {
             text = getString(R.string.sms_pick_contact); isAllCaps = false; textSize = 14f
             setTextColor(color(R.color.text))
-            background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(16).toFloat() }
+            background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(20).toFloat() }
             layoutParams = LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(10) }
             setOnClickListener { togglePicker() }
         })
@@ -392,7 +433,7 @@ class SmsActivity : Activity() {
             results.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(14), dp(10), dp(14), dp(10))
-                background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(16).toFloat() }
+                background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(20).toFloat() }
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
                 addView(TextView(this@SmsActivity).apply {
                     text = c.name; textSize = 15f; setTypeface(typeface, Typeface.BOLD)
@@ -485,10 +526,12 @@ class SmsActivity : Activity() {
             main.post {
                 if (isFinishing) return@post
                 if (tid >= 0) {
-                    // singleTop: this lands in onNewIntent, which rebuilds this screen as the
-                    // conversation — so no finish() here (it would close what just opened).
+                    // The conversation opens as its own instance on top; finish the composer
+                    // underneath it, so Back from the conversation lands on the list and not
+                    // on this half-written form.
                     startActivity(Intent(this, SmsActivity::class.java)
                         .putExtra(EXTRA_THREAD, tid).putExtra(EXTRA_ADDR, to))
+                    finish()
                 } else {
                     finish()
                 }

@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -87,8 +88,8 @@ class ContactsActivity : Activity() {
         search = EditText(this).apply {
             hint = getString(R.string.sms_search_hint); textSize = 15f
             setTextColor(color(R.color.text)); setHintTextColor(color(R.color.muted))
-            background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(16).toFloat() }
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(24).toFloat() }
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                 marginStart = dp(16); marginEnd = dp(16); bottomMargin = dp(4)
@@ -170,24 +171,31 @@ class ContactsActivity : Activity() {
     }
 
     private fun contactRow(r: Row): View = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(14), dp(10), dp(14), dp(10))
-        background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(16).toFloat() }
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
-        addView(TextView(this@ContactsActivity).apply {
+        // The same flat list style as the inbox: a round avatar, then the name and number.
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, dp(8), 0, dp(8))
+        layoutParams = LinearLayout.LayoutParams(-1, -2)
+        addView(avatarCircle(r.contact.name, r.phone.n))
+        val texts = LinearLayout(this@ContactsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        texts.addView(TextView(this@ContactsActivity).apply {
             text = r.contact.name; textSize = 15f; setTypeface(typeface, Typeface.BOLD)
             setTextColor(color(R.color.text)); textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         })
-        addView(TextView(this@ContactsActivity).apply {
+        texts.addView(TextView(this@ContactsActivity).apply {
             text = r.phone.n; textSize = 13f; setTextColor(color(R.color.muted))
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         })
         if (numberKey(r.phone.n) in blockedKeys) {
-            addView(TextView(this@ContactsActivity).apply {
+            texts.addView(TextView(this@ContactsActivity).apply {
                 text = getString(R.string.contacts_blocked); textSize = 12f; setTextColor(color(R.color.warn))
                 textAlignment = View.TEXT_ALIGNMENT_VIEW_START
             })
         }
+        addView(texts)
         setOnClickListener { showActions(r) }
     }
 

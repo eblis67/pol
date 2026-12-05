@@ -21,6 +21,7 @@
     <string name="sms_send_failed">پیام فرستاده نشد.</string>
     <string name="sms_yesterday">دیروز</string>
     <string name="sms_new">پیامک جدید</string>
+    <string name="back">برگشت</string>
     <string name="sms_to_hint">شمارهٔ تلفن</string>
     <string name="sms_pick_contact">انتخاب از مخاطب‌ها</string>
     <string name="sms_search_hint">جست‌وجوی نام یا شماره</string>
