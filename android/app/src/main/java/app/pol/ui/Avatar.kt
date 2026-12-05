@@ -14,8 +14,8 @@ import app.pol.R
  * person keeps the same colour on every screen Pol draws them.
  */
 private val AVATAR_TINTS = intArrayOf(
-    0xFFF9AB78.toInt(), 0xFFF28B82.toInt(), 0xFFFDD663.toInt(), 0xFF81C995.toInt(),
-    0xFF78D9EC.toInt(), 0xFFAECBFA.toInt(), 0xFFD7AEFB.toInt(), 0xFFFDCFE8.toInt(),
+    R.color.avatar_1, R.color.avatar_2, R.color.avatar_3, R.color.avatar_4,
+    R.color.avatar_5, R.color.avatar_6, R.color.avatar_7, R.color.avatar_8,
 )
 
 fun avatarTint(key: String): Int = AVATAR_TINTS[(key.hashCode() and Int.MAX_VALUE) % AVATAR_TINTS.size]
@@ -30,7 +30,7 @@ fun Context.avatarCircle(name: String, key: String, sizeDp: Int = 44): View {
         setTextColor(getColor(R.color.avatar_text))
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(avatarTint(key))
+            setColor(getColor(avatarTint(key)))
         }
         layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)).apply { marginEnd = dp(12) }
     }
