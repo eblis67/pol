@@ -2,9 +2,7 @@ package app.pol.ui
 
 import android.app.Activity
 import app.pol.core.Feature
-import app.pol.ext.FilesFeature
 import app.pol.ext.UpdateChecker
-import app.pol.ext.digestPicked
 import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.Intent
@@ -36,9 +34,7 @@ import app.pol.PolApp
 import app.pol.adb.Adb
 import app.pol.adb.ConnectOrder
 import app.pol.core.PairingCode
-import app.pol.data.SimLabels
 import app.pol.data.SmsRole
-import app.pol.helper.AudioMethods
 import app.pol.helper.CallAudio
 import app.pol.helper.LocalMutes
 import app.pol.helper.MicPath
@@ -50,7 +46,6 @@ import app.pol.report.ReportUi
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
-import org.json.JSONObject
 
 class MainActivity : Activity() {
     private lateinit var app: PolApp
@@ -239,68 +234,14 @@ class MainActivity : Activity() {
             smsCard.addView(button(getString(R.string.sms_role_action)) { askSmsRole() })
         }
 
-        // Control panel (protocol §5.4): every extra feature is off until switched on here or from a
-        // client; a switch flipped anywhere applies on every phone.
-        val panel = card(getString(R.string.section_panel))
-        panel.addView(label(getString(R.string.panel_note), R.color.muted, 13f))
-        for (id in Feature.ALL.filter { it in Feature.AVAILABLE }) {
-            panel.addView(android.widget.Switch(this).apply {
-                text = getString(when (id) {
-                    Feature.INTERNET -> R.string.feature_internet
-                    Feature.USSD -> R.string.feature_ussd
-                    Feature.LOCATE -> R.string.feature_locate
-                    Feature.FILES -> R.string.feature_files
-                    Feature.DEMO -> R.string.feature_demo
-                    Feature.LIVE_ACTIVITY -> R.string.feature_live
-                    Feature.CALL_AUDIO -> R.string.feature_audio
-                    Feature.OTP_COPY -> R.string.feature_otp
-                    Feature.SIM_LABELS -> R.string.feature_simlabels
-                    Feature.LINK_HEALTH -> R.string.feature_linkhealth
-                    Feature.RENEWAL -> R.string.feature_renewal
-                    Feature.BATTERY_ALERTS -> R.string.feature_battery
-                    Feature.NIGHT_RULE -> R.string.feature_night
-                    Feature.SIM_RINGTONES -> R.string.feature_ringtones
-                    Feature.QUICK_REPLIES -> R.string.feature_quickreplies
-                    Feature.UPDATE_CHECK -> R.string.feature_updatecheck
-                    else -> R.string.feature_ringer
-                })
-                textSize = 16f; setTextColor(color(R.color.text))
-                setPadding(0, dp(6), 0, dp(6))
-                isChecked = app.hub.features.isOn(id)
-                setOnCheckedChangeListener { _, on -> Thread { app.hub.setFeature(id, on) }.start() }
-            })
-            // The combined locate switch (1.4.6): while it is on, its two parts are chosen right
-            // here under it — the same choices its settings page offers on the iPhone.
-            if (id == Feature.LOCATE && app.hub.features.isOn(Feature.LOCATE)) {
-                for (sub in listOf(Feature.FIND, Feature.FAR_AWAY_ALERT)) {
-                    panel.addView(android.widget.Switch(this).apply {
-                        text = getString(if (sub == Feature.FIND) R.string.feature_find else R.string.feature_faraway)
-                        textSize = 15f; setTextColor(color(R.color.text))
-                        setPaddingRelative(dp(28), dp(6), 0, dp(6))
-                        isChecked = app.hub.features.isOn(sub)
-                        setOnCheckedChangeListener { _, on -> Thread { app.hub.setFeature(sub, on) }.start() }
-                    })
-                }
-            }
-        }
-        // This app's own version, quietly at the very bottom of the panel.
-        val appVersion = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
-        panel.addView(label("Pol $appVersion", R.color.muted, 12f).apply { textAlignment = View.TEXT_ALIGNMENT_CENTER })
-
-        // Link health card: not shown at all while the feature is off in the control panel.
-        if (app.hub.features.isOn(Feature.LINK_HEALTH)) renderLinkHealth()
-
-        // SIM names card: not shown at all while the feature is off in the control panel.
-        if (app.hub.features.isOn(Feature.SIM_LABELS)) renderSimLabels()
-
-        // Update check card: not shown at all while the feature is off in the control panel.
-        if (app.hub.features.isOn(Feature.UPDATE_CHECK)) renderUpdateCheck()
-
-        // Share VPN setup card: part of internet sharing — not shown at all while that feature is off.
-        if (app.hub.features.isOn(Feature.INTERNET)) renderShare()
-
-        // File transfer card: not shown at all while the feature is off in the control panel.
-        if (app.hub.features.isOn(Feature.FILES)) renderFiles()
+        // Control panel: every feature switch lives on its own screen (ControlPanelActivity,
+        // 1.4.11), like the iPhone's panel — home keeps the link status and the core cards, and
+        // this card is the way in. The features' own surfaces went with the switches.
+        val panelCard = card(getString(R.string.section_panel))
+        panelCard.addView(label(getString(R.string.panel_note), R.color.muted, 13f))
+        panelCard.addView(button(getString(R.string.panel_open)) {
+            startActivity(Intent(this, ControlPanelActivity::class.java))
+        })
 
         // Setup
         val setup = card(getString(R.string.section_setup))
@@ -421,42 +362,8 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> app.prefs.edit().putBoolean(Hub.PREF_CALL_SCREEN, on).apply() }
         })
         audio.addView(label(getString(R.string.call_screen_bridged_note), R.color.muted, 13f))
-        // Call-audio methods (docs/CALL-AUDIO.md): the user's pick per direction and the speaker/microphone
-        // fallback — the same choices the iPhone's Link tab offers (audio.set), remembered per phone model.
-        // Part of the callAudio panel feature: not shown at all while it is off.
-        if (app.hub.features.isOn(Feature.CALL_AUDIO) && app.hub.helper.audioLevel() != "unavailable") {
-            val ms = app.hub.audio.methodState()
-            val fallback = app.hub.audio.fallbackOn()
-            val sdk = android.os.Build.VERSION.SDK_INT
-            fun methodRow(group: RadioGroup, text: String, checked: Boolean, onClick: () -> Unit) {
-                group.addView(RadioButton(this).apply {
-                    id = View.generateViewId(); this.text = text; textSize = 15f; setTextColor(color(R.color.text))
-                    isChecked = checked
-                    setOnClickListener { Thread { onClick(); app.hub.pushStatus() }.start() }
-                })
-            }
-            audio.addView(label(getString(R.string.method_title), R.color.text, 16f))
-            audio.addView(label(getString(R.string.method_inject_title), R.color.muted, 13f))
-            val injGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL; setPadding(0, dp(2), 0, dp(2)) }
-            methodRow(injGroup, getString(R.string.method_choice_auto), !fallback && ms.manualInject == null) {
-                app.hub.audio.setFallback(false); app.hub.audio.setManual(AudioMethods.Dir.INJECT, null)
-            }
-            for (m in AudioMethods.injectLadder(sdk)) methodRow(injGroup, m.id, !fallback && ms.manualInject == m.id) {
-                app.hub.audio.setFallback(false); app.hub.audio.setManual(AudioMethods.Dir.INJECT, m.id)
-            }
-            methodRow(injGroup, getString(R.string.method_choice_phone), fallback) { app.hub.audio.setFallback(true) }
-            audio.addView(injGroup)
-            audio.addView(label(getString(R.string.method_capture_title), R.color.muted, 13f))
-            val capGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL; setPadding(0, dp(2), 0, dp(2)) }
-            methodRow(capGroup, getString(R.string.method_choice_auto), ms.manualCapture == null) {
-                app.hub.audio.setManual(AudioMethods.Dir.CAPTURE, null)
-            }
-            for (m in AudioMethods.captureLadder(sdk)) methodRow(capGroup, m.id, ms.manualCapture == m.id) {
-                app.hub.audio.setManual(AudioMethods.Dir.CAPTURE, m.id)
-            }
-            audio.addView(capGroup)
-            audio.addView(label(getString(if (fallback) R.string.method_fallback_note else R.string.method_auto_note), R.color.muted, 13f))
-        }
+        // Call-audio methods (docs/CALL-AUDIO.md) are the callAudio feature's own settings, so
+        // since 1.4.11 they sit in the control panel under that feature, not here.
         app.hub.lastSelftest?.let { st ->
             val methods = st.optJSONArray("methods")
             val txt = (0 until (methods?.length() ?: 0)).joinToString("\n") {
@@ -473,92 +380,6 @@ class MainActivity : Activity() {
         val help = card(getString(R.string.section_help))
         help.addView(label(getString(R.string.report_hint), R.color.muted, 13f))
         help.addView(button(getString(R.string.report_title)) { ReportUi.send(this) { PhoneReport.build(app) } })
-    }
-
-    /** Link health (panel feature): the honest link state, the last-heard age and today's drops. */
-    private fun renderLinkHealth() {
-        val h = app.hub.linkHealth()
-        val health = card(getString(R.string.section_linkhealth))
-        val state = h.optString("state")
-        health.addView(label(when (state) {
-            "connected" -> getString(R.string.state_connected) + (app.hub.conn?.transport?.label?.let { " · $it" } ?: "")
-            "checking" -> getString(R.string.state_checking)
-            else -> getString(R.string.state_waiting)
-        }, when (state) { "connected" -> R.color.ok; "checking" -> R.color.warn; else -> R.color.muted }, 16f))
-        val heard = h.optLong("lastHeardSec", -1)
-        health.addView(label(getString(R.string.health_heard, when {
-            heard < 0 -> getString(R.string.health_no_session)
-            heard < 5 -> getString(R.string.health_now)
-            else -> getString(R.string.health_sec_ago, heard)
-        }), R.color.muted, 13f))
-        health.addView(label(getString(R.string.health_drops, h.optInt("dropsToday")), R.color.muted, 13f))
-        val lastDrop = h.optLong("lastDropMs", 0)
-        health.addView(label(getString(R.string.health_last_drop,
-            if (lastDrop > 0) java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(lastDrop))
-            else getString(R.string.health_never)), R.color.muted, 13f))
-    }
-
-    /** Update check (panel feature): what the last check found, and a button to check again. */
-    private fun renderUpdateCheck() {
-        val upd = card(getString(R.string.section_updatecheck))
-        val own = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
-        val offer = UpdateChecker.available(app, own)
-        val s = UpdateChecker.state(app)
-        when {
-            UpdateChecker.isRunning ->
-                upd.addView(label(getString(R.string.update_checking), R.color.muted, 14f))
-            offer != null -> {
-                upd.addView(label(getString(R.string.update_available, offer.first), R.color.ok, 15f))
-                if (offer.second != null) upd.addView(button(getString(R.string.update_open), secondary = true) {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(offer.second)))
-                })
-            }
-            s.outcome == UpdateChecker.OUTCOME_CURRENT ->
-                upd.addView(label(getString(R.string.update_current), R.color.muted, 14f))
-            s.outcome == UpdateChecker.OUTCOME_FAILED && s.manual ->
-                upd.addView(label(getString(R.string.update_failed), R.color.warn, 14f))
-        }
-        upd.addView(label(getString(R.string.update_note), R.color.muted, 13f))
-        upd.addView(button(getString(R.string.update_check_now)) {
-            UpdateChecker.manual(app) { render() }
-            render()
-        })
-    }
-
-    /** SIM names (panel feature): one row per SIM with the name the paired phones will show for it. */
-    private fun renderSimLabels() {
-        val labels = card(getString(R.string.section_simlabels))
-        labels.addView(label(getString(R.string.simlabels_hint), R.color.muted, 13f))
-        val sims = app.sims.sims()
-        if (sims.isEmpty()) {
-            labels.addView(label(getString(R.string.simlabels_none), R.color.muted, 13f))
-            return
-        }
-        for (sim in sims) {
-            val slot = sim.optInt("slot")
-            val current = sim.optString("label").takeIf { it.isNotBlank() }
-            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            r.addView(label(getString(R.string.sim_label_row, slot + 1, sim.optString("name"),
-                current ?: getString(R.string.sim_label_none)), R.color.text, 15f)
-                .apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
-            r.addView(button(getString(R.string.action_edit), secondary = true) { editSimLabel(slot, current) })
-            labels.addView(r)
-        }
-    }
-
-    private fun editSimLabel(slot: Int, current: String?) {
-        val input = android.widget.EditText(this).apply {
-            setText(current ?: "")
-            setSingleLine(true)
-            hint = getString(R.string.sim_label_hint)
-        }
-        AlertDialog.Builder(this).setTitle(getString(R.string.sim_label_title, slot + 1)).setView(input)
-            .setPositiveButton(R.string.action_save) { _, _ ->
-                SimLabels.set(this, slot, input.text.toString())
-                Thread { app.hub.pushStatus() }.start()
-                render()
-            }
-            .setNegativeButton(android.R.string.cancel, null).show()
     }
 
     /** Asks for the SMS role (the banner card and the Setup step share this). The attempt and its
@@ -711,137 +532,6 @@ class MainActivity : Activity() {
             .setNegativeButton(android.R.string.cancel, null).show()
     }
 
-    /**
-     * Share VPN setup (`ShareProxy`): while sharing is on, this card is the surface iTell shows as a QR code —
-     * the iPhone joins the hotspot and scans it. Everything shown is the same state clients get in `net.state`
-     * (`Hub.share.json()`), read straight from the hub.
-     */
-    private fun renderShare() {
-        val share = card(getString(R.string.section_share))
-        val hub = app.hub
-        if (!hub.share.sharing) {
-            share.addView(label(getString(R.string.share_off), R.color.muted, 13f))
-            return
-        }
-        val proxy = hub.share.json()
-        val addrs = proxy.optJSONArray("addrs")
-        var addr: JSONObject? = null
-        if (addrs != null) for (i in 0 until addrs.length()) {
-            val a = addrs.getJSONObject(i)
-            if (addr == null) addr = a
-            if (a.optString("kind") == "hotspot") { addr = a; break }
-        }
-        val chosen = addr
-        if (chosen == null) {
-            share.addView(label(getString(R.string.share_on_no_addr), R.color.muted, 13f))
-        } else {
-            share.addView(label(getString(R.string.share_qr_hint), R.color.text, 13f))
-            share.addView(ImageView(this).apply {
-                setImageBitmap(qrImage(chosen.optString("qr"))); adjustViewBounds = true
-                layoutParams = LinearLayout.LayoutParams(dp(260), dp(260)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(8) }
-            })
-            share.addView(label(getString(R.string.share_pac_label), R.color.muted, 13f))
-            share.addView(label(chosen.optString("pac"), R.color.text, 13f).apply { setTextIsSelectable(true) })
-            share.addView(label(getString(R.string.share_telegram_label), R.color.muted, 13f))
-            share.addView(label(chosen.optString("tg"), R.color.text, 13f).apply { setTextIsSelectable(true) })
-        }
-        val bypassN = proxy.optJSONArray("bypass")?.length() ?: 0
-        if (bypassN > 0) share.addView(label(getString(R.string.share_bypass_n, bypassN), R.color.muted, 13f))
-        val offIn = hub.shareOffIn()
-        share.addView(label(if (offIn != null) getString(R.string.share_autooff_in, (offIn + 59) / 60)
-            else getString(R.string.share_autooff_note), R.color.muted, 13f))
-    }
-
-    /**
-     * File transfer (`x.tether.files`): pick and send, answer an incoming offer, watch progress, see what
-     * arrived. All state lives in [app.pol.ext.FilesFeature]; this only draws it and starts the picker.
-     */
-    private fun renderFiles() {
-        val f = app.hub.filesFeature
-        val files = card(getString(R.string.section_files))
-        val session = f.session()
-        when {
-            f.pending != null -> {
-                val p = f.pending!!
-                files.addView(label(getString(R.string.files_offer_from, p.peer), R.color.text, 16f))
-                for (e in p.entries.take(6)) files.addView(label("${e.name} · ${fmtSize(e.size)}", R.color.muted, 13f))
-                if (p.entries.size > 6) files.addView(label(getString(R.string.files_and_more, p.entries.size - 6), R.color.muted, 13f))
-                val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                r.addView(button(getString(R.string.files_accept)) { f.acceptPending() })
-                r.addView(button(getString(R.string.files_decline), secondary = true) { f.declinePending() })
-                files.addView(r)
-            }
-            f.active != null -> {
-                val a = f.active!!
-                files.addView(label(getString(if (a.sending) R.string.files_sending else R.string.files_receiving, a.names.firstOrNull() ?: ""),
-                    R.color.text, 16f))
-                val pct = if (a.total > 0) (a.done * 100 / a.total).toInt() else 0
-                files.addView(label(getString(R.string.files_progress, fmtSize(a.done), fmtSize(a.total), pct), R.color.muted, 13f))
-                files.addView(button(getString(R.string.files_cancel), secondary = true) { f.cancelActive() })
-            }
-            session == null -> files.addView(label(
-                getString(if (app.hub.conn?.isUp == true) R.string.files_not_supported else R.string.files_need_link), R.color.muted, 13f))
-            else -> {
-                files.addView(button(getString(R.string.files_send)) { pickFiles() })
-                files.addView(label(getString(R.string.files_same_wifi), R.color.muted, 13f))
-            }
-        }
-        f.note?.let { n ->
-            files.addView(label(when (n) {
-                FilesFeature.Note.SENT -> getString(R.string.files_note_sent)
-                FilesFeature.Note.RECEIVED -> getString(R.string.files_note_received)
-                FilesFeature.Note.DECLINED -> getString(R.string.files_note_declined)
-                FilesFeature.Note.CANCELLED -> getString(R.string.files_note_cancelled)
-                FilesFeature.Note.NO_NETWORK -> getString(R.string.files_no_network)
-                FilesFeature.Note.ERROR -> getString(R.string.files_note_error) +
-                    (f.noteDetail?.let { " ($it)" } ?: "")
-            }, if (n == FilesFeature.Note.ERROR) R.color.warn else R.color.muted, 13f))
-        }
-        val received = f.receivedFiles()
-        if (received.isNotEmpty() && f.pending == null) {
-            files.addView(label(getString(R.string.files_received_title), R.color.text, 16f))
-            for (file in received.take(5)) files.addView(label("${file.name} · ${fmtSize(file.length())}", R.color.muted, 13f))
-        }
-    }
-
-    private fun pickFiles() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        startActivityForResult(intent, REQ_PICK_FILES)
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_SMS_ROLE) {
-            Log.i("Pol", "sms role request result: resultCode=$resultCode isDefault=${SmsRole.isDefault(this)}")
-            app.prefs.edit().putInt(SmsRole.PREF_ATTEMPT_RESULT, resultCode).apply()
-            return
-        }
-        if (requestCode != REQ_PICK_FILES || resultCode != RESULT_OK || data == null) return
-        val uris = ArrayList<android.net.Uri>()
-        data.clipData?.let { clip -> for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let(uris::add) }
-        if (uris.isEmpty()) data.data?.let(uris::add)
-        if (uris.isEmpty()) return
-        for (uri in uris) runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        Toast.makeText(this, R.string.files_preparing, Toast.LENGTH_SHORT).show()
-        Thread {
-            val picked = digestPicked(contentResolver, uris)
-            main.post {
-                if (picked.isEmpty() || !app.hub.filesFeature.sendPicked(picked))
-                    Toast.makeText(this, R.string.files_note_error, Toast.LENGTH_SHORT).show()
-                render()
-            }
-        }.start()
-    }
-
-    private fun fmtSize(bytes: Long): String = when {
-        bytes < 1024 -> "$bytes B"
-        bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024.0)
-        bytes < 1024 * 1024 * 1024 -> "%.1f MB".format(bytes / (1024.0 * 1024))
-        else -> "%.2f GB".format(bytes / (1024.0 * 1024 * 1024))
-    }
-
     private fun showQr() {
         qrLegacy = false
         drawQr(app.keys.openPairing())
@@ -869,7 +559,6 @@ class MainActivity : Activity() {
     companion object {
         private const val PREF_WIZARD_OFFERED = "wizard_offered"
         private const val PREF_WIZARD_DONE = "wizard_done"
-        const val REQ_PICK_FILES = 7
         const val REQ_SMS_ROLE = 3
     }
 

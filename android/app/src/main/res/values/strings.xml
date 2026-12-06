@@ -21,7 +21,6 @@
     <string name="sms_send_failed">The message could not be sent.</string>
     <string name="sms_yesterday">Yesterday</string>
     <string name="sms_new">New message</string>
-    <string name="back">Back</string>
     <string name="sms_to_hint">Phone number</string>
     <string name="sms_pick_contact">Choose from contacts</string>
     <string name="sms_search_hint">Search name or number</string>
@@ -96,6 +95,7 @@
     <string name="section_link">iPhone link</string>
     <string name="section_panel">Control panel</string>
     <string name="panel_note">Features are off until you switch them on. A switch applies on this phone and on every linked phone.</string>
+    <string name="panel_open">Open the control panel</string>
     <string name="feature_internet">Internet sharing</string>
     <string name="feature_ussd">Carrier codes (USSD)</string>
     <string name="feature_find">Find my phone</string>

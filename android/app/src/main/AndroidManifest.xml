@@ -220,6 +220,13 @@
             android:name=".ui.ContactEditActivity"
             android:exported="false" />
 
+        <!-- The control panel on its own screen (1.4.11): every feature switch and its
+             settings live here, like the iPhone's panel; opened from the home screen,
+             never by other apps. -->
+        <activity
+            android:name=".ui.ControlPanelActivity"
+            android:exported="false" />
+
         <receiver android:name=".data.SmsStatusReceiver" android:exported="false" />
         <receiver android:name=".adb.AdbPairingReceiver" android:exported="false" />
         <!-- Pairing with Wireless debugging, started from the notification's code field (a few seconds to a minute). -->

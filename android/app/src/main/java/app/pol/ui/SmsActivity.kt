@@ -115,21 +115,11 @@ class SmsActivity : Activity() {
             setPadding(dp(16), dp(16), dp(16), dp(8))
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         }
-        if (threadId >= 0) {
-            // A conversation gets a header row with a visible way back to the list. The system
-            // Back button lands there too: the list is a separate instance underneath this one
-            // (standard launch mode — see the manifest note), so finishing here returns to it.
-            val header = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            header.addView(backButton())
-            title.setPadding(0, dp(16), dp(16), dp(8))
-            header.addView(title)
-            root.addView(header)
-        } else {
-            root.addView(title)
-        }
+        // A conversation's title stands on its own: the labelled "Back" chip the header used
+        // to carry is gone (1.4.11, the owner's call). The system Back button is the way back —
+        // the list is a separate instance underneath this one (standard launch mode — see the
+        // manifest note), so finishing here returns to it.
+        root.addView(title)
         if (!compose && threadId < 0) root.addView(newMessageButton())
         list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -386,19 +376,6 @@ class SmsActivity : Activity() {
         })
         wrap.addView(b)
         return wrap
-    }
-
-    /** The conversation header's way back: a labelled chip at the view-start side. Tapping it
-     *  finishes this conversation instance, which lands on the conversation list underneath. */
-    private fun backButton(): View = TextView(this).apply {
-        text = getString(R.string.back); textSize = 15f
-        setTextColor(color(R.color.text))
-        setPadding(dp(14), dp(8), dp(14), dp(8))
-        background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(20).toFloat() }
-        layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
-            marginStart = dp(16); topMargin = dp(10)
-        }
-        setOnClickListener { finish() }
     }
 
     private fun replyRow(): View {
