@@ -73,6 +73,68 @@ class SmsRepo(private val ctx: Context) {
             ?.use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
     } catch (t: Throwable) { null }
 
+    /** One pass over the unread incoming rows: their ids (newest first) and the set of threads
+     *  they belong to. Null when the provider cannot be read (same caution as [unreadIds]).
+     *  This is the ONLY scan the unread mirror runs now: it used to take three — the mirror's
+     *  own id scan, then the notification cleanup re-scanning the same rows twice more, one of
+     *  them materialising whole messages — all on every provider change, in the same process
+     *  as the inbox screen, whose own loads then queued behind them on this phone's weak CPU. */
+    data class UnreadIndex(val ids: List<Long>, val threads: Set<Long>)
+
+    fun unreadIndex(cap: Int = 3000): UnreadIndex? = try {
+        ctx.contentResolver.query(uri, arrayOf("_id", "thread_id"), "read = 0 AND type = 1", null, "_id DESC LIMIT $cap")
+            ?.use { c ->
+                val ids = ArrayList<Long>(); val threads = HashSet<Long>()
+                while (c.moveToNext()) { ids.add(c.getLong(0)); threads.add(c.getLong(1)) }
+                UnreadIndex(ids, threads)
+            }
+    } catch (t: Throwable) { null }
+
+    /** Unread incoming counts per thread, from one narrow pass over the unread rows only
+     *  (thread_id alone — no bodies, no other columns). Null when the provider cannot be read.
+     *  The inbox list's badges come from here now, not from summarising the whole store. */
+    fun unreadThreadCounts(): Map<Long, Int>? = try {
+        ctx.contentResolver.query(uri, arrayOf("thread_id"), "read = 0 AND type = 1", null, null)
+            ?.use { c ->
+                val m = HashMap<Long, Int>()
+                while (c.moveToNext()) { val t = c.getLong(0); m[t] = (m[t] ?: 0) + 1 }
+                m
+            }
+    } catch (t: Throwable) { null }
+
+    /** One row of the provider's conversations table. */
+    data class ConversationRow(val thread: Long, val date: Long, val snippet: String, val recipientIds: List<Long>)
+
+    /**
+     * Conversations from the provider's own conversations table (content://mms-sms/conversations):
+     * the provider maintains one row per conversation — newest text as the snippet, its time,
+     * its recipients as canonical-address ids — so the inbox list is a small read of at most
+     * [limit] short rows instead of a scan of the whole message store. Null when the table
+     * cannot be read on this phone (the caller falls back to summarising the store).
+     * Dates are the table's own (milliseconds for SMS threads, as in the messages table).
+     */
+    fun conversations(limit: Int = 200): List<ConversationRow>? = try {
+        ctx.contentResolver.query(Telephony.Threads.CONTENT_URI,
+            arrayOf(Telephony.Threads._ID, Telephony.Threads.DATE, Telephony.Threads.SNIPPET,
+                Telephony.Threads.RECIPIENT_IDS),
+            null, null, "${Telephony.Threads.DATE} DESC LIMIT $limit")?.use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val ids = (c.getString(3) ?: "").split(' ').mapNotNull { it.toLongOrNull() }
+                    add(ConversationRow(c.getLong(0), c.getLong(1), c.getString(2) ?: "", ids))
+                }
+            }
+        }
+    } catch (t: Throwable) { null }
+
+    /** A canonical-address id (from a conversation's recipient ids) → the address itself.
+     *  Null when the id is unknown. A one-row indexed read on a tiny table. */
+    fun canonicalAddress(id: Long): String? = try {
+        ctx.contentResolver.query(Uri.parse("content://mms-sms/canonical-addresses/$id"),
+            arrayOf("address"), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    } catch (t: Throwable) { null }
+
     fun observe(onNew: (Sms) -> Unit) {
         if (observer != null) return
         if (lastPushed < 0) lastPushed = maxId()

@@ -16,6 +16,7 @@
     <string name="sms_inbox_hint">پیامک‌هایتان را همین‌جا در پُل، روی همین گوشی بخوانید و جواب بدهید.</string>
     <string name="sms_open">دیدن پیامک‌ها</string>
     <string name="sms_empty">هنوز پیامکی نیست.</string>
+    <string name="sms_load_older">پیام‌های قدیمی‌تر</string>
     <string name="sms_reply_hint">پیام…</string>
     <string name="sms_send">فرستادن</string>
     <string name="sms_send_failed">پیام فرستاده نشد.</string>

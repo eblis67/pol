@@ -231,16 +231,17 @@ object SmsNotify {
      * Pol's inbox, or deleted. Called from the hub's unread-mirror path, which runs a couple
      * of seconds after any provider change; the tracked set is persisted so this still works
      * across process restarts.
+     *
+     * The unread-thread set is the caller's, from the mirror's own single scan
+     * (SmsRepo.unreadIndex): this used to re-scan the same unread rows twice more here —
+     * a second id scan plus a 3,000-row query materialising whole messages — on every
+     * provider change. The caller only invokes this after a successful scan, so the old
+     * caution stands: provider unreadable → the mirror returns early → nothing is cancelled.
      */
-    fun cancelRead(app: PolApp) {
+    fun cancelRead(app: PolApp, unreadThreads: Set<Long>) {
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val tracked = prefs.getStringSet("threads", emptySet()) ?: emptySet()
         if (tracked.isEmpty()) return
-        // Provider unreadable right now? Cancel nothing — an empty answer here would
-        // otherwise drop live notifications (the same caution as SmsRepo.unreadIds).
-        if (app.sms.unreadIds() == null) return
-        val unreadThreads = app.sms.query("read = 0 AND type = 1", null, "_id DESC", 3000)
-            .map { it.thread }.toSet()
         val nm = app.getSystemService(NotificationManager::class.java)
         val gone = tracked.filter { it.toLongOrNull() !in unreadThreads }
         if (gone.isEmpty()) return

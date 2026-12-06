@@ -15,6 +15,7 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -64,7 +65,22 @@ class SmsActivity : Activity() {
     private var addr: String = ""
     private var replySub: Int? = null
     private val names = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** Numbers already known to have no contact, so [nameOf] never re-asks the provider for them. */
+    private val nameMisses = java.util.Collections.newSetFromMap(
+        java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     private var observer: ContentObserver? = null
+
+    // Thread paging. First paint is only the newest PAGE_SIZE messages: a bulk sender's
+    // history is hundreds of messages, and building a view per message for all of them
+    // before first paint was the thread screen's long spinner (2026-12-06, second round —
+    // the coalescing had already removed the repeat loads; the load itself was the cost).
+    // Older pages prepend on demand (the «پیام‌های قدیمی‌تر» button); the window the screen
+    // has paged in is what provider-change reloads refresh.
+    private var windowFloor = -1L
+    private var hasOlder = false
+    private var olderLoading = false
+    private var shownMsgs: List<Sms> = emptyList()
+    private var olderBtn: Button? = null
 
     // Render coalescing. A provider change used to start a full reload per change, and the
     // screen's own mark-read changed the provider again, so opening a conversation reloaded
@@ -233,7 +249,19 @@ class SmsActivity : Activity() {
 
     private fun loadList() {
         val rows = inbox.threads()
-        for (r in rows) nameOf(r.addr)
+        // Every name the list needs, resolved in ONE pass over the contacts' numbers
+        // (ContactsRepo.namesFor). This used to call nameOf per conversation — a separate
+        // PhoneLookup provider round-trip each, up to 200 of them before first paint.
+        // Misses are remembered too, so the row building below never re-asks either.
+        val missing = rows.map { it.addr }
+            .filter { it.isNotBlank() && names[it] == null && it !in nameMisses }.distinct()
+        if (missing.isNotEmpty()) {
+            val found = app.contacts.namesFor(missing)
+            for (num in missing) {
+                val n = found[num]
+                if (n != null) names[num] = n else nameMisses.add(num)
+            }
+        }
         val sig = rows.map { "${it.thread}|${it.date}|${it.unread}|${it.addr}" }
         main.post {
             if (threadId >= 0 || compose || isFinishing) { loadDone(); return@post }
@@ -303,17 +331,31 @@ class SmsActivity : Activity() {
     }
 
     private fun loadThread(tid: Long) {
-        val msgs = inbox.messages(tid)
+        // The window this screen shows: on the first load only the newest page (one extra
+        // row tells whether older history exists); afterwards, everything from the paged-in
+        // floor to the newest — so a provider change never shrinks what is on screen, and a
+        // history the owner has not asked for is never loaded or built at all.
+        val msgs: List<Sms>
+        if (windowFloor < 0) {
+            val page = inbox.latest(tid, PAGE_SIZE + 1)
+            hasOlder = page.size > PAGE_SIZE
+            msgs = if (hasOlder) page.drop(1) else page
+            if (msgs.isNotEmpty()) windowFloor = msgs.first().id
+        } else {
+            msgs = inbox.window(tid, windowFloor)
+        }
         // Reading here is reading, full stop: mark the conversation read in the provider (the
         // hub's mirror then clears the iPhone's badge). It happens HERE, on the load thread,
         // before the rebuild below is posted: the provider writes notify this screen's own
         // observer, and inside the load's coalescing that costs at most one follow-up load —
         // which then finds nothing unread and a screen already showing this data, and skips
         // its rebuild (read flags are not part of the signature). Marking from the rebuild,
-        // as before, started a fresh full reload for every write instead.
+        // as before, started a fresh full reload for every write instead. The mark goes up
+        // to the thread's newest id — which the window always includes — so unread rows
+        // below the paged-in floor are marked too, exactly as the old full load did.
         val unread = msgs.filter { it.box == 1 && !it.read }
         if (unread.isNotEmpty()) {
-            val upTo = unread.maxOf { it.id }
+            val upTo = msgs.maxOf { it.id }
             if (upTo > selfMarkedUpTo) {
                 selfMarkedUpTo = upTo
                 app.sms.markRead(tid, upTo)
@@ -329,7 +371,10 @@ class SmsActivity : Activity() {
                 ?: msgs.lastOrNull { it.sub != null }?.sub
             if (sig != threadSig) {
                 threadSig = sig
+                shownMsgs = msgs
                 list.removeAllViews()
+                olderBtn = null
+                if (hasOlder) list.addView(olderButton().also { olderBtn = it })
                 if (msgs.isEmpty()) {
                     list.addView(label(getString(R.string.sms_empty), R.color.muted, 15f))
                 } else {
@@ -343,6 +388,66 @@ class SmsActivity : Activity() {
             SmsNotify.cancel(app, tid)
             loadDone()
         }
+    }
+
+    /** The «پیام‌های قدیمی‌تر» button at the top of a long conversation: one more page of
+     *  history per tap, until the beginning of the thread. */
+    private fun olderButton(): Button = Button(this).apply {
+        text = getString(R.string.sms_load_older); isAllCaps = false; textSize = 14f
+        setTextColor(color(R.color.text))
+        background = GradientDrawable().apply { setColor(color(R.color.surface)); cornerRadius = dp(20).toFloat() }
+        layoutParams = LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(10) }
+        setOnClickListener { loadOlder() }
+    }
+
+    /**
+     * Prepends the next page of older messages above the ones on screen, keeping the
+     * reading position: the new rows are inserted under the button, then the scroll offset
+     * grows by exactly the height they added above it. The signature is extended to the new
+     * window, so the next provider-change reload sees the same data and rebuilds nothing.
+     */
+    private fun loadOlder() {
+        if (olderLoading || !hasOlder || threadId < 0 || windowFloor < 0) return
+        olderLoading = true
+        olderBtn?.isEnabled = false
+        val tid = threadId
+        val floor = windowFloor
+        Thread {
+            val page = try {
+                inbox.pageBefore(tid, floor, PAGE_SIZE + 1)
+            } catch (t: Throwable) {
+                CrashTrap.record("smsActivity.loadOlder", t)
+                emptyList()
+            }
+            main.post {
+                olderLoading = false
+                if (threadId != tid || isFinishing) return@post
+                val more = page.size > PAGE_SIZE
+                val older = if (more) page.drop(1) else page
+                hasOlder = more
+                if (older.isEmpty()) {
+                    if (!hasOlder) { olderBtn?.let { list.removeView(it) }; olderBtn = null }
+                    else olderBtn?.isEnabled = true
+                    return@post
+                }
+                windowFloor = older.first().id
+                shownMsgs = older + shownMsgs
+                threadSig = shownMsgs.map { it.id to it.box }
+                val btn = olderBtn
+                val insertAt = if (btn != null && btn.parent === list) 1 else 0
+                val oldY = scroll.scrollY
+                val oldH = list.height
+                older.forEachIndexed { i, m -> list.addView(bubble(m), insertAt + i) }
+                if (!hasOlder && btn != null) { list.removeView(btn); olderBtn = null }
+                else btn?.isEnabled = true
+                list.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
+                    override fun onGlobalLayout() {
+                        list.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                        scroll.scrollTo(0, oldY + (list.height - oldH))
+                    }
+                })
+            }
+        }.start()
     }
 
     private fun bubble(m: Sms): View {
@@ -611,8 +716,9 @@ class SmsActivity : Activity() {
     private fun nameOf(number: String): String? {
         if (number.isBlank()) return null
         names[number]?.let { return it }
-        val n = app.contacts.nameFor(number) ?: return null
-        names[number] = n
+        if (number in nameMisses) return null
+        val n = app.contacts.nameFor(number)
+        if (n == null) nameMisses.add(number) else names[number] = n
         return n
     }
 
@@ -640,6 +746,8 @@ class SmsActivity : Activity() {
     companion object {
         /** Provider changes closer together than this are loaded as one (see render()). */
         const val RENDER_DEBOUNCE_MS = 300L
+        /** Messages per page in a conversation: the first paint, and each «older» tap. */
+        const val PAGE_SIZE = 100
         const val EXTRA_THREAD = "sms_thread"
         const val EXTRA_ADDR = "sms_addr"
         const val EXTRA_COMPOSE = "sms_compose"

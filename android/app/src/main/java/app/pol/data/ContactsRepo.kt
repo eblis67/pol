@@ -246,6 +246,36 @@ class ContactsRepo(private val ctx: Context) {
         }
     }
 
+    /**
+     * Names for many numbers in ONE pass over the contacts' phone rows, keyed by the number
+     * as given; numbers with no contact are absent from the result. Matching uses the same
+     * last-9-digits key as the rest of Pol ([numberKey]), so "+98 912 …" and "0912 …" find
+     * each other. The inbox list resolves every conversation's name through here: a separate
+     * PhoneLookup round-trip per conversation (what [nameFor] does, and what the list used
+     * to do per row) made the list's first paint wait on up to 200 provider calls.
+     */
+    fun namesFor(numbers: Collection<String>): Map<String, String> {
+        val wanted = HashMap<String, String>()
+        for (n in numbers) {
+            val k = numberKey(n)
+            if (k.isNotEmpty()) wanted.putIfAbsent(k, n)
+        }
+        if (wanted.isEmpty()) return emptyMap()
+        val out = HashMap<String, String>()
+        try {
+            cr.query(Phone.CONTENT_URI, arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER), null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val name = c.getString(0) ?: continue
+                    val orig = wanted[numberKey(c.getString(1) ?: continue)] ?: continue
+                    if (orig !in out) out[orig] = name
+                }
+            }
+        } catch (t: Throwable) {
+            return emptyMap()
+        }
+        return out
+    }
+
     /** Name lookup for a number (used for call.state). */
     fun nameFor(number: String): String? = try {
         val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
