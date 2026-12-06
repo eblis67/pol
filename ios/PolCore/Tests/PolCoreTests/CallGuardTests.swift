@@ -52,10 +52,13 @@ final class CallGuardTests: XCTestCase {
         XCTAssertTrue(g.contains("c1"))
         XCTAssertTrue(g.matchesHungUpNumber("09120000000"))
         XCTAssertEqual(g.check(cid: "c1", ended: false, now: t.addingTimeInterval(3)), .dropAndResend)
-        // Once the hang-up is older than the grace, a list without the call settles it.
-        g.forgetExcept([], now: t.addingTimeInterval(HangUpGuard.forgetGrace + 1))
-        XCTAssertFalse(g.contains("c1"))
-        XCTAssertFalse(g.matchesHungUpNumber("09120000000"))
+        // Once the hang-up is older than the grace, a list without the call settles it. (A fresh
+        // guard: the check above refreshed the first one's hang-up time, as a re-ask does.)
+        var old = HangUpGuard()
+        old.hungUp("c9", number: "09120000000", at: t)
+        old.forgetExcept([], now: t.addingTimeInterval(HangUpGuard.forgetGrace + 1))
+        XCTAssertFalse(old.contains("c9"))
+        XCTAssertFalse(old.matchesHungUpNumber("09120000000"))
         // A call the list still reports live is kept however old the hang-up is.
         var g2 = HangUpGuard()
         g2.hungUp("c2", at: t)
