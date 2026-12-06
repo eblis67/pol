@@ -86,6 +86,7 @@ class ContactEditActivity : Activity() {
             })
         }
         setContentView(ScrollView(this).apply { addView(root) })
+        fitSystemBars(root)
 
         if (checkSelfPermission(Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS), 7)

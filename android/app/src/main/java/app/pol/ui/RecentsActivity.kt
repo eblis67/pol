@@ -63,6 +63,7 @@ class RecentsActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
         })
         setContentView(root)
+        fitSystemBars(root)
     }
 
     override fun onResume() {

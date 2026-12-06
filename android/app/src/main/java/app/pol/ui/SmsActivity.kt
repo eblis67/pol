@@ -18,6 +18,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
@@ -64,6 +65,31 @@ class SmsActivity : Activity() {
     private var replySub: Int? = null
     private val names = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var observer: ContentObserver? = null
+
+    // Render coalescing. A provider change used to start a full reload per change, and the
+    // screen's own mark-read changed the provider again, so opening a conversation reloaded
+    // itself several times over — the list sat blank until one whole cycle ran through, and
+    // the phone ran hot doing it (2026-12-06). Now changes within RENDER_DEBOUNCE_MS collapse
+    // into one load, a change during a load queues exactly one follow-up, and a load whose
+    // data matches what is already on screen (e.g. only the read flags this screen just set)
+    // is not rebuilt at all.
+    private var firstLoadDone = false
+    private var loadInFlight = false
+    private var loadQueued = false
+    private var renderTimerPending = false
+    private var scrollOnNextLoad = false
+    private var progress: ProgressBar? = null
+    /** Highest incoming id this screen has already marked read: its own mark must not re-mark. */
+    private var selfMarkedUpTo = -1L
+    /** What the thread screen shows, as (id, box) pairs: read flags are not in it, so a load
+     *  whose only delta is read flags compares equal and is skipped. */
+    private var threadSig: List<Pair<Long, Int>>? = null
+    /** What the list screen shows, one string per conversation (id, newest date, unread, address). */
+    private var listSig: List<String>? = null
+    private val pendingRender = Runnable {
+        renderTimerPending = false
+        startLoad()
+    }
 
     // Compose mode state.
     private var compose = false
@@ -122,6 +148,7 @@ class SmsActivity : Activity() {
             root.addView(replyRow())
         }
         setContentView(root)
+        fitSystemBars(root)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -146,6 +173,8 @@ class SmsActivity : Activity() {
     override fun onPause() {
         observer?.let { contentResolver.unregisterContentObserver(it) }
         observer = null
+        main.removeCallbacks(pendingRender)
+        renderTimerPending = false
         super.onPause()
     }
 
@@ -162,31 +191,75 @@ class SmsActivity : Activity() {
 
     // ------------------------------------------------------------------ rendering
 
+    /** Asks for a reload of what is on screen, coalesced (see the fields above): bursts of
+     *  provider changes become one load, and a change during a load queues one follow-up. */
     private fun render() {
         // The composer is a form the owner is typing into; a provider change must not rebuild it.
         if (compose) return
-        try {
-            if (threadId >= 0) renderThread() else renderList()
-        } catch (t: Throwable) {
-            CrashTrap.record("smsActivity.render", t)
-        }
+        if (loadInFlight) { loadQueued = true; return }
+        if (renderTimerPending) return
+        renderTimerPending = true
+        main.postDelayed(pendingRender, if (firstLoadDone) RENDER_DEBOUNCE_MS else 0L)
     }
 
-    private fun renderList() {
-        title.text = getString(R.string.section_messages)
+    private fun startLoad() {
+        if (isFinishing || compose) return
+        if (loadInFlight) { loadQueued = true; return }
+        loadInFlight = true
+        if (!firstLoadDone) showProgress()
+        val tid = threadId
+        if (tid >= 0) title.text = nameOf(addr) ?: addr else title.text = getString(R.string.section_messages)
         Thread {
-            val rows = inbox.threads()
-            for (r in rows) nameOf(r.addr)
-            main.post {
-                if (threadId >= 0 || compose || isFinishing) return@post
+            try {
+                if (tid >= 0) loadThread(tid) else loadList()
+            } catch (t: Throwable) {
+                CrashTrap.record("smsActivity.load", t)
+                main.post { hideProgress(); loadDone() }
+            }
+        }.start()
+    }
+
+    private fun loadDone() {
+        loadInFlight = false
+        if (loadQueued) { loadQueued = false; render() }
+    }
+
+    private fun showProgress() {
+        if (progress != null || list.childCount > 0) return
+        val p = ProgressBar(this).apply {
+            isIndeterminate = true
+            layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+                gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(48)
+            }
+        }
+        progress = p
+        list.addView(p)
+    }
+
+    private fun hideProgress() {
+        progress?.let { list.removeView(it) }
+        progress = null
+    }
+
+    private fun loadList() {
+        val rows = inbox.threads()
+        for (r in rows) nameOf(r.addr)
+        val sig = rows.map { "${it.thread}|${it.date}|${it.unread}|${it.addr}" }
+        main.post {
+            if (threadId >= 0 || compose || isFinishing) { loadDone(); return@post }
+            hideProgress()
+            firstLoadDone = true
+            if (sig != listSig) {
+                listSig = sig
                 list.removeAllViews()
                 if (rows.isEmpty()) {
                     list.addView(label(getString(R.string.sms_empty), R.color.muted, 15f))
-                    return@post
+                } else {
+                    for (r in rows) list.addView(threadRow(r))
                 }
-                for (r in rows) list.addView(threadRow(r))
             }
-        }.start()
+            loadDone()
+        }
     }
 
     private fun threadRow(r: SmsThread): View {
@@ -239,31 +312,47 @@ class SmsActivity : Activity() {
         return row
     }
 
-    private fun renderThread() {
-        title.text = nameOf(addr) ?: addr
-        Thread {
-            val msgs = inbox.messages(threadId)
-            main.post {
-                if (threadId < 0 || isFinishing) return@post
+    private fun loadThread(tid: Long) {
+        val msgs = inbox.messages(tid)
+        // Reading here is reading, full stop: mark the conversation read in the provider (the
+        // hub's mirror then clears the iPhone's badge). It happens HERE, on the load thread,
+        // before the rebuild below is posted: the provider writes notify this screen's own
+        // observer, and inside the load's coalescing that costs at most one follow-up load —
+        // which then finds nothing unread and a screen already showing this data, and skips
+        // its rebuild (read flags are not part of the signature). Marking from the rebuild,
+        // as before, started a fresh full reload for every write instead.
+        val unread = msgs.filter { it.box == 1 && !it.read }
+        if (unread.isNotEmpty()) {
+            val upTo = unread.maxOf { it.id }
+            if (upTo > selfMarkedUpTo) {
+                selfMarkedUpTo = upTo
+                app.sms.markRead(tid, upTo)
+            }
+        }
+        val sig = msgs.map { it.id to it.box }
+        main.post {
+            if (threadId != tid || isFinishing) { loadDone(); return@post }
+            hideProgress()
+            val first = !firstLoadDone
+            firstLoadDone = true
+            replySub = msgs.lastOrNull { it.box == 1 && it.sub != null }?.sub
+                ?: msgs.lastOrNull { it.sub != null }?.sub
+            if (sig != threadSig) {
+                threadSig = sig
                 list.removeAllViews()
-                replySub = msgs.lastOrNull { it.box == 1 && it.sub != null }?.sub
-                    ?: msgs.lastOrNull { it.sub != null }?.sub
                 if (msgs.isEmpty()) {
                     list.addView(label(getString(R.string.sms_empty), R.color.muted, 15f))
-                    return@post
+                } else {
+                    for (m in msgs) list.addView(bubble(m))
+                    // To the newest message when the conversation opens (and after sending
+                    // a reply), not on every reload while the owner is reading back.
+                    if (first || scrollOnNextLoad) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
                 }
-                for (m in msgs) list.addView(bubble(m))
-                scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
-                // Reading here is reading, full stop: mark the conversation read in the provider
-                // (the hub's mirror then clears the iPhone's badge) and drop its notification.
-                val unread = msgs.filter { it.box == 1 && !it.read }
-                if (unread.isNotEmpty()) {
-                    val upTo = unread.maxOf { it.id }
-                    Thread { app.sms.markRead(threadId, upTo) }.start()
-                }
-                SmsNotify.cancel(app, threadId)
             }
-        }.start()
+            scrollOnNextLoad = false
+            SmsNotify.cancel(app, tid)
+            loadDone()
+        }
     }
 
     private fun bubble(m: Sms): View {
@@ -349,6 +438,7 @@ class SmsActivity : Activity() {
                     Toast.makeText(this, R.string.sms_send_failed, Toast.LENGTH_LONG).show()
                 } else {
                     input?.setText("")
+                    scrollOnNextLoad = true
                     render()
                 }
             }
@@ -571,6 +661,8 @@ class SmsActivity : Activity() {
     }
 
     companion object {
+        /** Provider changes closer together than this are loaded as one (see render()). */
+        const val RENDER_DEBOUNCE_MS = 300L
         const val EXTRA_THREAD = "sms_thread"
         const val EXTRA_ADDR = "sms_addr"
         const val EXTRA_COMPOSE = "sms_compose"

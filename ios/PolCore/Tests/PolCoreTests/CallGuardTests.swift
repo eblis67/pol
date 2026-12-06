@@ -40,6 +40,29 @@ final class CallGuardTests: XCTestCase {
         XCTAssertEqual(g.check(cid: "c1", ended: false, now: t.addingTimeInterval(601)), .pass)
     }
 
+    func testCallListRightAfterTheHangUpDoesNotForgetIt() {
+        // The Android phone answers an end with a call list at once, and its list already omits
+        // the still-disconnecting call: that list must not disarm the guard — if the end silently
+        // failed, the still-live call is re-announced later and must be dropped and re-asked,
+        // not presented as a new call the owner has to end a second time.
+        var g = HangUpGuard()
+        let t = Date()
+        g.hungUp("c1", number: "09120000000", at: t)
+        g.forgetExcept([], now: t.addingTimeInterval(1))
+        XCTAssertTrue(g.contains("c1"))
+        XCTAssertTrue(g.matchesHungUpNumber("09120000000"))
+        XCTAssertEqual(g.check(cid: "c1", ended: false, now: t.addingTimeInterval(3)), .dropAndResend)
+        // Once the hang-up is older than the grace, a list without the call settles it.
+        g.forgetExcept([], now: t.addingTimeInterval(HangUpGuard.forgetGrace + 1))
+        XCTAssertFalse(g.contains("c1"))
+        XCTAssertFalse(g.matchesHungUpNumber("09120000000"))
+        // A call the list still reports live is kept however old the hang-up is.
+        var g2 = HangUpGuard()
+        g2.hungUp("c2", at: t)
+        g2.forgetExcept(["c2"], now: t.addingTimeInterval(3600))
+        XCTAssertTrue(g2.contains("c2"))
+    }
+
     func testHungUpNumberMatchesTheSameCallUnderANewId() {
         var g = HangUpGuard()
         let t = Date()

@@ -523,8 +523,11 @@ final class CallController: NSObject {
     /// After a reconnect: end CallKit calls the Android phone no longer has.
     func reconcile(with list: [CallInfo]) {
         let live = Set(list.filter { !$0.isEnded }.map(\.cid))
-        hungUp.forgetExcept(live)   // a hung-up call the Android phone no longer lists is over: stop re-asking
-        for cid in endTimers.keys where !live.contains(cid) { endTimers.removeValue(forKey: cid)?.cancel() }
+        // A hung-up call the Android phone no longer lists is over: stop re-asking — but the
+        // guard keeps a just-hung-up call through the first lists (see HangUpGuard.forgetGrace),
+        // and its re-ask timer lives exactly as long as the guard holds it.
+        hungUp.forgetExcept(live)
+        for cid in endTimers.keys where !live.contains(cid) && !hungUp.contains(cid) { endTimers.removeValue(forKey: cid)?.cancel() }
         for cid in remote.keys where !live.contains(cid) { remote[cid] = nil }
         for (cid, uuid) in uuids where !live.contains(cid) {
             reportEnded(uuid, .remoteEnded)

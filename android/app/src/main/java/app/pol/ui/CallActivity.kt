@@ -40,6 +40,7 @@ class CallActivity : Activity() {
         buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         root.addView(title); root.addView(state); root.addView(buttons)
         setContentView(root)
+        fitSystemBars(root)
         handle(intent)
     }
 

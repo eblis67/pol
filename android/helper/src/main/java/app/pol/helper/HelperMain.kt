@@ -379,13 +379,28 @@ object HelperMain {
                 if (!running || callGen != gen) return@Thread
                 // Each direction has its own grace for the interception API (a slow capture used to leave the
                 // injection none, issue #14), and every inject method is tried until one is routed to the call.
+                // The two directions open at the same time, each on its own thread: they are independent
+                // (own gate, own audio object), and opening them one after the other added the second
+                // direction's whole wait to the first moments of every answered call — the far end and
+                // the iPhone heard nothing until both were open (2026-12-06). The error lists are kept
+                // apart and merged in the old order (capture first) once both are done.
                 val errs = ArrayList<String>()
-                val cap = PathOpener<Capture>("capture", OpenGate(), openEnv(gen), open = { CallAudio.openCapture(it, rate) },
-                    close = { it.stop() }, describe = CallAudio::describe).run(capOrder, errs)?.path
+                val capErrs = ArrayList<String>()
+                var capOpened: Capture? = null
+                val capThread = Thread({
+                    capOpened = runCatching {
+                        PathOpener<Capture>("capture", OpenGate(), openEnv(gen), open = { CallAudio.openCapture(it, rate) },
+                            close = { it.stop() }, describe = CallAudio::describe).run(capOrder, capErrs)?.path
+                    }.getOrElse { e -> capErrs += "capture: ${CallAudio.describe(e)}"; null }
+                }, "open-capture")
+                threads.add(capThread)
+                capThread.start()
                 val injOpener = injectOpener(gen, rate, injectMs)
                 val opened = injOpener.run(injOrder, errs)
                 val inj = opened?.path
-                errs.forEach { errors.put(it) }
+                capThread.join()
+                val cap = capOpened
+                (capErrs + errs).forEach { errors.put(it) }
                 if (!tryLockFor(gen)) { cap?.stop(); inj?.stop(); return@Thread }
                 try {
                     capture = cap; inject = inj

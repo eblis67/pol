@@ -71,6 +71,8 @@ class MainActivity : Activity() {
         app = application as PolApp
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(24), dp(16), dp(24)) }
         setContentView(ScrollView(this).apply { addView(root); setBackgroundColor(color(R.color.background)) })
+        // The setup guide is drawn into this same root, so it is covered by the same fitting.
+        fitSystemBars(root)
         if (missingPerms().isEmpty()) LinkService.start(this) else requestPermissions(missingPerms(), 1)
         // First launch with setup still missing: open the per-brand setup guide once (docs/SETUP-WIZARD.md).
         // It stays re-openable from the Setup card, whose status row keeps count until everything passes.

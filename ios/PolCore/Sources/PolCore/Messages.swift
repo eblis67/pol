@@ -648,7 +648,12 @@ public struct AudioFrame: Equatable, Sendable {
 /// There is no giving up while the call is still reported live: an end lost to a dying link (the retries are
 /// cancelled when the link drops) would otherwise leave the real call running on the Android phone — with the
 /// audio bridge still up — while this phone shows nothing. The entry is forgotten only when the Android phone
-/// reports the call ended, or when a call list no longer contains it (see CallController.reconcile).
+/// reports the call ended, or when a call list no longer contains it (see CallController.reconcile) — and a list
+/// counts for that only once the hang-up is older than `forgetGrace`: the Android phone answers every end with a
+/// list at once, and its list already omits a call that is merely disconnecting, so absence in the first seconds
+/// proves nothing about the far side. Forgetting there disarmed the guard (and its re-asks) exactly when an end
+/// had silently failed — the stack on the Android phone later re-announced the still-live call, and with the
+/// guard gone it was presented as a new call: the owner had to end it a second time (2026-12-06).
 public struct HangUpGuard: Sendable {
     public enum Verdict: Equatable, Sendable { case pass, drop, dropAndResend }
     private var hungUp: [String: Date] = [:]
@@ -661,11 +666,18 @@ public struct HangUpGuard: Sendable {
     }
     public mutating func reset() { hungUp.removeAll(); numbers.removeAll() }
     public mutating func forget(_ cid: String) { hungUp[cid] = nil; numbers[cid] = nil }
+    /// How long after a hang-up a call list that omits the call does NOT forget it yet (see the
+    /// note on the type): long enough for the Android phone to report the call ended — or to
+    /// re-announce it still live, which the guard then drops and re-asks the end for.
+    public static let forgetGrace: TimeInterval = 10
+
     /// Forget every guarded call except the ones still reported live (a call list arrived without
     /// the others: they are over on the Android phone too, so there is nothing left to re-ask for).
-    public mutating func forgetExcept(_ live: Set<String>) {
-        hungUp = hungUp.filter { live.contains($0.key) }
-        numbers = numbers.filter { live.contains($0.key) }
+    /// A call hung up within [forgetGrace] is kept even when the list omits it: that absence is
+    /// the disconnecting call leaving the Android phone's snapshot, not proof it ended.
+    public mutating func forgetExcept(_ live: Set<String>, now: Date = Date(), keepingHungUpWithin keep: TimeInterval = forgetGrace) {
+        hungUp = hungUp.filter { live.contains($0.key) || now.timeIntervalSince($0.value) < keep }
+        numbers = numbers.filter { hungUp[$0.key] != nil }
     }
     public func contains(_ cid: String) -> Bool { hungUp[cid] != nil }
     /// A live call whose number matches a call the user already hung up, under a different id (the
