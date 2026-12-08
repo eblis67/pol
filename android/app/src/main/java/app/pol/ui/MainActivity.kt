@@ -153,6 +153,20 @@ class MainActivity : Activity() {
 
         if (wizardOpen) { renderWizard(); return }
 
+        // The one master off-switch, at the top where it cannot be missed: while Pol runs it mutes
+        // the phone for bridged calls, which is good — but turning Pol off brings the sound back to
+        // how it was and stops the bridge until it is turned on again. A force-kill gives no shutdown
+        // callback, so this button (not closing the app) is the reliable way to get the sound back.
+        if (app.isDeactivated) {
+            val off = card(getString(R.string.pol_deactivated))
+            off.addView(label(getString(R.string.pol_deactivated_hint), R.color.warn, 14f))
+            off.addView(button(getString(R.string.action_reactivate)) { Thread { app.reactivatePol(); main.post { render() } }.start() })
+        } else {
+            val on = card(getString(R.string.pol_active))
+            on.addView(label(getString(R.string.pol_deactivate_hint), R.color.muted, 14f))
+            on.addView(button(getString(R.string.pol_deactivate), secondary = true) { Thread { app.deactivatePol(); main.post { render() } }.start() })
+        }
+
         // Link
         val link = card(getString(R.string.section_link))
         val svc = LinkService.running

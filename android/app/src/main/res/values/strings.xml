@@ -2,6 +2,12 @@
 <resources>
     <string name="app_name">Pol</string>
     <string name="dialer_label">Pol phone</string>
+    <string name="pol_active">Pol is on</string>
+    <string name="pol_deactivate">Turn off Pol</string>
+    <string name="pol_deactivate_hint">Turns Pol off: the bridge stops and the sound goes back to how it was before.</string>
+    <string name="pol_deactivated">Pol is off</string>
+    <string name="pol_deactivated_hint">The bridge is off and the sound is back to how it was. Turn it on again when you need it.</string>
+    <string name="action_reactivate">Turn Pol on again</string>
     <string name="channel_link">Link</string>
     <string name="channel_calls">Calls</string>
     <string name="channel_setup">Setup</string>

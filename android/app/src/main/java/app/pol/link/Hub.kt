@@ -63,6 +63,11 @@ class Hub(private val app: PolApp) : ConnectionListener {
         const val PREF_MIC = "phone_mic"
         /** The speaker/microphone fallback (docs/CALL-AUDIO.md): calls are controlled from the client, never bridged. */
         const val PREF_AUDIO_FALLBACK = "audio_fallback"
+        /** The user's voice-call level before Pol lowered it for a bridged call, and the ring level before it was
+         *  silenced for a bridged ring: kept in prefs, not just memory, so deactivation can still restore them
+         *  after the app was killed mid-call (the in-memory copy dies with the process; the level does not). */
+        const val PREF_SAVED_VOICE_VOL = "audio_saved_voice_vol"
+        const val PREF_SAVED_RING_VOL = "audio_saved_ring_vol"
         const val PREF_CALL_SCREEN = "call_screen_bridged"
         /** Debug flag (adb): validate send/dial/add without touching the radio or the provider. */
         @Volatile var dryRun = false
@@ -248,6 +253,28 @@ class Hub(private val app: PolApp) : ConnectionListener {
     fun addListener(l: () -> Unit) = listeners.add(l)
     fun removeListener(l: () -> Unit) = listeners.remove(l)
     fun refresh() = listeners.forEach { runCatching { it() } }
+
+    /**
+     * The sound back to how it was before Pol muted anything (the deactivate path; call off the
+     * main thread — relaunching the helper can take seconds). While Pol runs, bridged calls mute
+     * the phone's mic and lower its call volume; that is good and stays. But the mutes are system
+     * state, not process state: when the app is killed mid-call they stay, and the phone stays
+     * silent. So deactivation undoes all of them, in order: the bridged call's audio ends (the
+     * normal call-end restore), the Telecom mic is unmuted even when the flag was lost in a
+     * restart, and the helper is driven to its restore even with no call running — it holds the
+     * voice-call stream mute and the vendor mic keys until it hears STOP, and only the helper
+     * (the shell) can unmute the stream; the app itself cannot. Then the levels Pol lowered
+     * come back from memory or prefs. Everything is best-effort and guarded: deactivation must
+     * never fail on a dead helper.
+     */
+    fun restoreAudioForDeactivate() {
+        runCatching { if (audio.running) audio.stop() }
+        runCatching { if (CallRegistry.isMuted()) CallRegistry.mute(false) }
+        runCatching { helper.ensureRunning(10_000) }
+        runCatching { helper.stop() }
+        runCatching { audio.restoreSavedVolumes() }
+        LinkLog.add("sound restored for deactivation: mic unmuted, call volume back to how it was")
+    }
 
     private val started = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -1993,6 +2020,7 @@ class Hub(private val app: PolApp) : ConnectionListener {
                     val now = am.getStreamVolume(s)
                     if (savedRingVolume < 0) {
                         savedRingVolume = now
+                        app.prefs.edit().putInt(PREF_SAVED_RING_VOL, now).apply()
                         if (now > 0) {
                             am.setStreamVolume(s, 0, 0)
                             LinkLog.add("call audio: the incoming call rings on the client: the phone's own ringtone is silenced while it rings there")
@@ -2001,6 +2029,7 @@ class Hub(private val app: PolApp) : ConnectionListener {
                 } else if (savedRingVolume >= 0) {
                     am.setStreamVolume(s, savedRingVolume, 0)
                     savedRingVolume = -1
+                    app.prefs.edit().remove(PREF_SAVED_RING_VOL).apply()
                 }
             } catch (t: Throwable) {
                 Log.w(TAG, "ring volume change refused: ${t.message}")
@@ -2019,18 +2048,47 @@ class Hub(private val app: PolApp) : ConnectionListener {
                 if (on) {
                     val min = if (android.os.Build.VERSION.SDK_INT >= 28) am.getStreamMinVolume(s) else 0
                     val now = am.getStreamVolume(s)
-                    if (savedVolume < 0) savedVolume = now
-                    else if (now <= min) return
+                    if (savedVolume < 0) {
+                        savedVolume = now
+                        app.prefs.edit().putInt(PREF_SAVED_VOICE_VOL, now).apply()
+                    } else if (now <= min) return
                     else if (!volumeRaisedSaid) { volumeRaisedSaid = true; LinkLog.add("call audio: the phone's call volume rose to $now during the bridged call: lowered to $min again") }
                     am.setStreamVolume(s, min, 0)
                 } else if (savedVolume >= 0) {
                     volumeRaisedSaid = false
                     am.setStreamVolume(s, savedVolume, 0)
                     savedVolume = -1
+                    app.prefs.edit().remove(PREF_SAVED_VOICE_VOL).apply()
                 }
             } catch (t: Throwable) {
                 Log.w(TAG, "volume change refused: ${t.message}")
             }
+        }
+
+        /**
+         * The deactivate path: brings back the levels Pol itself lowered, from memory or from prefs
+         * (the prefs copy survives the app being killed mid-call). Only what is still lowered comes
+         * back — if the user raised it since, that is theirs now and is left alone.
+         */
+        fun restoreSavedVolumes() {
+            restoreOne(android.media.AudioManager.STREAM_VOICE_CALL, PREF_SAVED_VOICE_VOL,
+                { savedVolume }, { savedVolume = -1; volumeRaisedSaid = false })
+            restoreOne(android.media.AudioManager.STREAM_RING, PREF_SAVED_RING_VOL,
+                { savedRingVolume }, { savedRingVolume = -1 })
+        }
+
+        private fun restoreOne(stream: Int, prefKey: String, current: () -> Int, clear: () -> Unit) {
+            val want = current().takeIf { it >= 0 } ?: app.prefs.getInt(prefKey, -1)
+            if (want < 0) return
+            try {
+                val mutedAt = if (stream == android.media.AudioManager.STREAM_VOICE_CALL)
+                    (if (android.os.Build.VERSION.SDK_INT >= 28) am.getStreamMinVolume(stream) else 0) else 0
+                if (am.getStreamVolume(stream) <= mutedAt) am.setStreamVolume(stream, want, 0)
+            } catch (t: Throwable) {
+                Log.w(TAG, "saved volume restore refused: ${t.message}")
+            }
+            clear()
+            app.prefs.edit().remove(prefKey).apply()
         }
 
         /** Uplink frames that arrived but were dropped, by the check that dropped them (call figures). */

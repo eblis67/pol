@@ -2,6 +2,12 @@
 <resources>
     <string name="app_name">Pol</string>
     <string name="dialer_label">تلفن پل</string>
+    <string name="pol_active">پُل فعال است</string>
+    <string name="pol_deactivate">غیرفعال کردن پُل</string>
+    <string name="pol_deactivate_hint">پُل را خاموش می‌کند: اتصال قطع می‌شود و صدا به حالت قبل برمی‌گردد.</string>
+    <string name="pol_deactivated">پُل غیرفعال است</string>
+    <string name="pol_deactivated_hint">اتصال قطع است و صدا به حالت قبل برگشته. هر وقت خواستی دوباره فعالش کن.</string>
+    <string name="action_reactivate">فعال کردن دوبارهٔ پُل</string>
     <string name="channel_link">اتصال</string>
     <string name="channel_calls">تماس‌ها</string>
     <string name="channel_setup">راه‌اندازی</string>

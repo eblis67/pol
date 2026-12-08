@@ -54,11 +54,40 @@ class PolApp : Application() {
      * An app exempt from battery optimisation (part of setup) may start it from the background; refusals are logged.
      */
     private fun ensureLinkService() {
+        if (isDeactivated) return   // turned off by the user: it stays off until turned on again
         if (app.pol.link.LinkService.running != null) return
         val bt = if (android.os.Build.VERSION.SDK_INT >= 31) android.Manifest.permission.BLUETOOTH_ADVERTISE else android.Manifest.permission.BLUETOOTH
         if (checkSelfPermission(bt) != android.content.pm.PackageManager.PERMISSION_GRANTED) return   // not set up yet
         try { app.pol.link.LinkService.start(this) }
         catch (t: Throwable) { android.util.Log.w("Pol", "link service not started at process start: ${t.javaClass.simpleName}") }
+    }
+
+    /** Whether the user turned Pol off (hub home): the bridge stays stopped until turned on again. */
+    val isDeactivated: Boolean get() = prefs.getBoolean(PREF_DEACTIVATED, false)
+
+    /**
+     * Turns Pol off. The sound comes back first (see [Hub.restoreAudioForDeactivate]), then the
+     * link service stops and stays stopped — no auto-restart at process start or boot — until the
+     * user turns it on again. Settings are kept: reactivation brings the bridge back as it was.
+     * Call off the main thread: restoring the sound can relaunch the helper, which takes seconds.
+     */
+    fun deactivatePol() {
+        hub.restoreAudioForDeactivate()
+        prefs.edit().putBoolean(PREF_DEACTIVATED, true).apply()
+        app.pol.link.LinkService.running?.stopSelf()
+        hub.refresh()
+    }
+
+    /** Turns Pol on again after [deactivatePol]: the bridge starts back up with its settings kept. */
+    fun reactivatePol() {
+        prefs.edit().remove(PREF_DEACTIVATED).apply()
+        app.pol.link.LinkService.start(this)
+        hub.refresh()
+    }
+
+    companion object {
+        /** Set while Pol is turned off by the user (hub home). */
+        const val PREF_DEACTIVATED = "pol_deactivated"
     }
 
     /** Same path as the notification's RemoteInput: pair with adbd, grant ourselves what we need, start the helper. */

@@ -232,6 +232,8 @@ class LinkService : Service() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Log.i("Pol", "boot/update: ${intent.action}")
+        // Turned off by the user: it stays off until turned on again (hub home).
+        if (context.getSharedPreferences("app", Context.MODE_PRIVATE).getBoolean(PolApp.PREF_DEACTIVATED, false)) return
         try {
             LinkService.start(context)
         } catch (t: Throwable) {
