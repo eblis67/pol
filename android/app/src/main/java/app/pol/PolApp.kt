@@ -85,11 +85,6 @@ class PolApp : Application() {
         hub.refresh()
     }
 
-    companion object {
-        /** Set while Pol is turned off by the user (hub home). */
-        const val PREF_DEACTIVATED = "pol_deactivated"
-    }
-
     /** Same path as the notification's RemoteInput: pair with adbd, grant ourselves what we need, start the helper. */
     fun adbPairAndBootstrap(code: String): String {
         app.pol.adb.Adb.get(this).pairWithCode(code)
@@ -109,5 +104,7 @@ class PolApp : Application() {
         const val CH_FIND = "find"
         const val CH_FILES = "files"
         const val CH_SMS = "sms"
+        /** Set while Pol is turned off by the user (hub home). */
+        const val PREF_DEACTIVATED = "pol_deactivated"
     }
 }
