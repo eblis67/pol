@@ -296,7 +296,7 @@ object CallRegistry {
      * `placeCall` returns void and can fail without throwing: on this phone (2026-12-08) the hub
      * accepted three dials, `placeCall` threw nothing, and no call ever appeared — the iPhone rang
      * pointlessly for 30 s while the hub believed the dial had succeeded. So placing is not done
-     * until a call is seen: `TelecomManager.callState` (independent of our InCallService binding,
+     * until a call is seen: `TelecomManager.isInCall` (independent of our InCallService binding,
      * which can lag a cold start by seconds) and this registry are polled briefly, and when the
      * first attempt leaves the phone idle the dial is tried once more without an explicit account
      * — an account handle this Telecom build will not use is the likeliest silent drop, and the
@@ -312,11 +312,11 @@ object CallRegistry {
         val tm = ctx.getSystemService(TelecomManager::class.java)
         if (dryRun) return null
         val account = runCatching { app.sims.accountFor(sub) }.getOrNull()
-        val before = runCatching { tm.callState }.getOrDefault(TelecomManager.CALL_STATE_IDLE)
+        val before = runCatching { tm.isInCall }.getOrDefault(false)
         val first = placeOnce(tm, clean, account)
         if (first == null) {
             if (materialized(tm)) return null
-            Log.w(TAG, "dial: placeCall returned but no call appeared (sub=$sub account=${account != null} callState=$before); retrying without an account")
+            Log.w(TAG, "dial: placeCall returned but no call appeared (sub=$sub account=${account != null} inCall=$before); retrying without an account")
         } else {
             Log.w(TAG, "dial: placeCall threw ($first); retrying without an account")
         }
@@ -326,7 +326,7 @@ object CallRegistry {
             return null
         }
         val err = second ?: "تماس شروع نشد"
-        Log.w(TAG, "dial failed: $err (sub=$sub account=${account != null} callState=$before)")
+        Log.w(TAG, "dial failed: $err (sub=$sub account=${account != null} inCall=$before)")
         return err
     }
 
@@ -349,11 +349,10 @@ object CallRegistry {
     private fun materialized(tm: TelecomManager): Boolean {
         repeat(10) {
             if (active().isNotEmpty()) return true
-            if (runCatching { tm.callState }.getOrDefault(TelecomManager.CALL_STATE_IDLE) != TelecomManager.CALL_STATE_IDLE) return true
+            if (runCatching { tm.isInCall }.getOrDefault(false)) return true
             Thread.sleep(250)
         }
-        return active().isNotEmpty() ||
-            runCatching { tm.callState }.getOrDefault(TelecomManager.CALL_STATE_IDLE) != TelecomManager.CALL_STATE_IDLE
+        return active().isNotEmpty() || runCatching { tm.isInCall }.getOrDefault(false)
     }
 }
 
