@@ -551,6 +551,22 @@ final class CallController: NSObject {
         if callKitRebuildPending { rebuildCallKit("after link lost") }
     }
 
+    /// The dial went out but the Android phone never answered it with `call.dialed`: the link died with the
+    /// request in it. Fail fast instead of ringing into the void until the user gives up — the 30 s watchdog
+    /// in [dialAccepted] only arms once the phone accepted the dial, so without this a dial whose request
+    /// never arrived never failed at all (seen 2026-12-08: ringback, nothing on the Android phone, no
+    /// "Call failed" — the user hangs up first). A live link answers in well under a second.
+    private func armDialNoReplyWatchdog(_ uuid: UUID) {
+        dialWatchdog?.cancel()
+        dialWatchdog = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard let self, !Task.isCancelled, self.pendingOutgoing == uuid else { return }
+            LinkJournal.shared.add("dial: no reply from the Android phone after 5 s — the link is down")
+            self.dialFailed("link down")
+            self.model.lastError = String(localized: "Link down")
+        }
+    }
+
     /// The Android phone accepted the dial: if it never reports a call for it (Telecom dropped it), fail it after 30 s
     /// instead of showing "dialing" with our ringback for ever.
     func dialAccepted() {
@@ -766,8 +782,17 @@ extension CallController {
         if mirrored.remove(uuid) == nil {
             pendingOutgoing = uuid
             pendingNumber = number
-            model.audio.ringback = true
-            model.link.send(MsgType.callDial, CallDial(num: number, sub: pendingSub), expectReply: true)
+            if !model.link.state.isConnected {
+                // Already known down: say so at once instead of playing ringback into the void
+                // (the send below would silently drop the dial, and nothing would ever fail it).
+                LinkJournal.shared.add("dial: link already down, not dialing")
+                dialFailed("link down")
+                model.lastError = String(localized: "Link down")
+            } else {
+                model.audio.ringback = true
+                model.link.send(MsgType.callDial, CallDial(num: number, sub: pendingSub), expectReply: true)
+                armDialNoReplyWatchdog(uuid)
+            }
         }
         startPerformed.insert(uuid)
     }

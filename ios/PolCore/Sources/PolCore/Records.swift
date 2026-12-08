@@ -36,6 +36,8 @@ public struct Record: Equatable, Sendable {
 
 public enum FramingError: Error, Equatable {
     case zeroLength
+    /// A hunt for the next record found none in a whole maximum-size record's worth of bytes.
+    case desynced
 }
 
 /// Accumulates stream bytes and yields complete records. Chunk boundaries carry no meaning.
@@ -46,21 +48,82 @@ public struct RecordReader: Sendable {
 
     public var pendingBytes: Int { buffer.count }
 
+    /// Framing resync (2026-12-08, mirrored from the Android reader): a zero length can never start a
+    /// record, yet the radio hands the reader one again and again — always a few stray bytes, then good
+    /// records. A bad header no longer fails the stream: the reader hunts for the next plausible record
+    /// instead (a sane length and a known kind). The session still vets whatever comes out — its counter
+    /// and GCM auth reject a wrong candidate — so a hunt that lands on the wrong bytes ends the session
+    /// exactly as this error would have, only later.
+    private var hunting = false
+    /// Junk discarded by the hunt in progress; reset on a successful realignment.
+    private var junkStreak = 0
+    /// Bytes the hunt discarded since the last note was taken, and realignments in that time.
+    public private(set) var junkSkipped = 0
+    public private(set) var resyncs = 0
+    /// A hunt that discards this much without finding a record gives up: the stream is not resyncable.
+    private static let maxJunk = 65535
+
+    /// Whether `len` (the record's length field: body + 1) fits `kind`'s fixed shape. Kind alone is a
+    /// weak test (1 in 64 random bytes) — the kinds have fixed shapes (HELLO is 148 B, HELLO_ACK 82 B,
+    /// REJECT 1 B, a sealed record at least a counter + tag + channel byte), so a candidate must match
+    /// its kind's shape, not just its kind.
+    private static func plausible(len: Int, kind: UInt8) -> Bool {
+        switch kind {
+        case RecordKind.hello.rawValue: return len == Proto.helloLength + 1
+        case RecordKind.helloAck.rawValue: return len == Proto.helloAckLength + 1
+        case RecordKind.reject.rawValue: return len == 2
+        case RecordKind.sealed.rawValue: return len >= 26
+        default: return false
+        }
+    }
+
+    /// A note for the link log when a session survived a bad chunk, null when nothing was resynced
+    /// since the last call.
+    public mutating func takeResyncNote() -> String? {
+        guard resyncs > 0 else { return nil }
+        let note = "resynced \(resyncs) time\(resyncs == 1 ? "" : "s"), skipped \(junkSkipped) B of junk"
+        resyncs = 0; junkSkipped = 0
+        return note
+    }
+
+    private mutating func dropFirst(_ n: Int) throws {
+        junkSkipped += n; junkStreak += n
+        buffer.removeFirst(n)
+        if junkStreak > Self.maxJunk { throw FramingError.desynced }
+    }
+
     public mutating func append(_ data: Data) {
         buffer.append(data)
     }
 
     /// Returns the next complete record, or nil if more bytes are needed.
     public mutating func next() throws -> Record? {
-        guard buffer.count >= 2 else { return nil }
-        let start = buffer.startIndex
-        let len = Int(buffer[start]) << 8 | Int(buffer[start + 1])
-        if len == 0 { throw FramingError.zeroLength }
-        guard buffer.count >= 2 + len else { return nil }
-        let kind = buffer[start + 2]
-        let body = Data(buffer[(start + 3)..<(start + 2 + len)])
-        buffer = Data(buffer[(start + 2 + len)...])
-        return Record(kind: kind, body: body)
+        while true {
+            guard buffer.count >= 2 else { return nil }
+            let start = buffer.startIndex
+            let len = Int(buffer[start]) << 8 | Int(buffer[start + 1])
+            if len == 0 {
+                hunting = true
+                try dropFirst(2)
+                continue
+            }
+            if hunting {
+                // The head is a candidate the hunt aligned on: its shape must check out once it arrives.
+                guard buffer.count >= 3 else { return nil }
+                if !Self.plausible(len: len, kind: buffer[start + 2]) {
+                    try dropFirst(1)
+                    continue
+                }
+                hunting = false
+                junkStreak = 0
+                resyncs += 1
+            }
+            guard buffer.count >= 2 + len else { return nil }
+            let kind = buffer[start + 2]
+            let body = Data(buffer[(start + 3)..<(start + 2 + len)])
+            buffer = Data(buffer[(start + 2 + len)...])
+            return Record(kind: kind, body: body)
+        }
     }
 
     public mutating func drain() throws -> [Record] {

@@ -99,6 +99,38 @@ class ProtocolTest {
         try { p2.receiveFinish(fin); fail() } catch (e: SessionException) { }
     }
 
+    /** Framing resync (1.4.13): a bad header no longer kills the session — the reader hunts for the next
+     *  plausible record. Sealed bodies here are realistic (a real sealed body is at least a counter + tag
+     *  + channel byte, 25 B); a bare 2-byte "sealed" record would rightly fail the hunt's shape test. */
+    @Test fun framingResync() {
+        val first = Record(Kind.SEALED, ByteArray(30) { it.toByte() })
+        val second = Record(Kind.SEALED, ByteArray(40) { (it + 1).toByte() })
+        // The field's signature: two stray zero bytes, then good records again.
+        val reader = RecordReader()
+        reader.append(first.encoded() + byteArrayOf(0, 0) + second.encoded())
+        assertEquals(first, reader.next())
+        assertEquals(second, reader.next())
+        assertNull(reader.next())
+        assertEquals("resynced 1 time, skipped 2 B of junk", reader.takeResyncNote())
+        assertNull(reader.takeResyncNote())
+        // The stray bytes split across chunks: the record's head arrives later, it still comes out.
+        val split = RecordReader()
+        split.append(byteArrayOf(0, 0))
+        assertNull(split.next())
+        split.append(second.encoded())
+        assertEquals(second, split.next())
+        // Junk with no plausible record in it never yields one; a good record after it still comes out.
+        val junked = RecordReader()
+        junked.append(byteArrayOf(0, 0) + ByteArray(300) { 0xFF.toByte() })
+        assertNull(junked.next())
+        junked.append(second.encoded())
+        assertEquals(second, junked.next())
+        // A stream that never resyncs gives up instead of hunting for ever.
+        val hopeless = RecordReader()
+        hopeless.append(ByteArray(RecordReader.MAX_JUNK + 10))
+        try { hopeless.drain(); fail("desync accepted") } catch (e: FramingException) { assertTrue(e.message!!.contains("desynced")) }
+    }
+
     @Test fun framingChunks() {
         val recs = (0 until 40).map { Record(it % 4 + 1, ByteArray(it * 53) { b -> b.toByte() }) }
         val stream = recs.fold(ByteArray(0)) { a, r -> a + r.encoded() }

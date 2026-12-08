@@ -117,8 +117,9 @@ class BlePeripheral(private val ctx: Context, private val onTransport: (Transpor
                 adapter!!.listenUsingInsecureL2capChannel()   // insecure on purpose: see LinkSecurity
             } catch (e: Exception) {
                 if (running && gen == l2capGen) {
-                    Log.w(TAG, "l2cap listen failed: ${e.message}; retrying in $backoffMs ms")
-                    LinkLog.add("L2CAP listener failed to open: ${e.message}; retrying")
+                    // The exception class matters here: the stack's bare "Error: -1" says nothing on its own.
+                    Log.w(TAG, "l2cap listen failed: ${e.javaClass.simpleName}: ${e.message}; retrying in $backoffMs ms")
+                    LinkLog.add("L2CAP listener failed to open: ${e.javaClass.simpleName}: ${e.message}; retrying")
                     sleepQuietly(backoffMs)
                     backoffMs = (backoffMs * 2).coerceAtMost(5_000L)
                 }
@@ -127,11 +128,17 @@ class BlePeripheral(private val ctx: Context, private val onTransport: (Transpor
             if (gen != l2capGen || !running) { runCatching { ss.close() }; return }
             l2cap = ss
             psm = ss.psm
-            backoffMs = 500L
             try {
                 while (running && gen == l2capGen) {
                     val sock = ss.accept()
                     Log.i(TAG, "l2cap accepted from ${sock.remoteDevice.address}")
+                    // A connection arrived: this listener is healthy again, so the backoff starts over.
+                    // It is deliberately NOT reset on a listen that merely succeeded — a stack that opens
+                    // listeners whose accept fails at once (seen 2026-12-08: a ~45 s storm of open/accept
+                    // failures after a framing death, each reopen minting a new PSM the iPhone was mid-setup
+                    // on) used to retry at a flat 500 ms for ever, churning PSMs faster than the iPhone
+                    // could read one. Consecutive failures of either kind now grow the same backoff.
+                    backoffMs = 500L
                     onTransport(L2capTransport(sock))
                 }
             } catch (e: IOException) {
@@ -139,14 +146,17 @@ class BlePeripheral(private val ctx: Context, private val onTransport: (Transpor
                     // The listener died while we still run (Bluetooth hiccup, this stack tears the listener
                     // down with a channel): reopen, or every later link waits for the L2CAP timeout and
                     // falls back to GATT.
-                    Log.w(TAG, "l2cap accept failed: ${e.message}; reopening the listener")
+                    Log.w(TAG, "l2cap accept failed: ${e.message}; reopening the listener in $backoffMs ms")
                     LinkLog.add("L2CAP listener failed: ${e.message}; reopening")
                 }
             } finally {
                 runCatching { ss.close() }
                 if (l2cap === ss) l2cap = null
             }
-            if (running && gen == l2capGen) sleepQuietly(backoffMs)
+            if (running && gen == l2capGen) {
+                sleepQuietly(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(5_000L)
+            }
         }
     }
 

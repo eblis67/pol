@@ -560,11 +560,17 @@ class Hub(private val app: PolApp) : ConnectionListener {
             T.CALL_MUTE -> if (c === audio.target) audio.uplinkMuted = m.b.optBoolean("on")
             T.CALL_DTMF -> m.b.optString("d").firstOrNull()?.let { CallRegistry.dtmf(m.b.optString("cid"), it) }
             T.CALL_DIAL -> bg {
+                // The dial handler used to log nothing on receipt — only onCall logged when a call appeared —
+                // so a dial that never arrived (2026-12-08: the link died while the iPhone dialed) was
+                // indistinguishable in a problem report from one the hub refused. Both lines go to the link
+                // log, which the report carries; the number itself is never logged.
+                LinkLog.add("call.dial from ${c.name} (request ${m.id})")
                 if (!dry(c)) audio.claim(c)
                 val sub = if (m.b.has("sub")) m.b.getInt("sub") else null
                 val err = CallRegistry.dial(app, m.b.optString("num"), sub, dry(c))
                 // Remember the request, so onCall can log which call it became (see pendingDial).
                 if (err == null && !dry(c)) pendingDial = PendingDial(c.name, m.id, SystemClock.elapsedRealtime())
+                LinkLog.add("call.dial ${m.id}: ${if (err == null) "accepted" else "refused: $err"}")
                 c.send(Message(T.CALL_DIALED, JSONObject().put("ok", err == null).apply { err?.let { put("err", it) } }, re = m.id))
             }
             // Link tab switches on the iPhone: mobile data, Wi-Fi hotspot, Bluetooth tethering (via the helper)

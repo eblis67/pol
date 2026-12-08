@@ -205,7 +205,17 @@ public final class PolLink: NSObject {
     /// The app came to the foreground. Without a session, start over: a pending connect iOS has not completed (for
     /// example issued while the Android phone held its own LE link) is cancelled and issued again, with a scan, and
     /// the back-off from earlier failures is forgotten: opening the app must link within seconds.
-    public func appBecameActive() { connectAfresh("app active without a session: connecting afresh") }
+    public func appBecameActive() {
+        connectAfresh("app active without a session: connecting afresh")
+        // With a session: check it answers now, instead of trusting it for up to 25 s (the keep-alive
+        // interval) while the user dials on a channel that died while the app slept (2026-12-08: the
+        // Android phone had dropped the session, this app still showed connected, and the dial rang
+        // into the void). A live phone answers the probe at once; a dead one is rebuilt within seconds.
+        queue.async { [weak self] in
+            guard let self, self.session != nil else { return }
+            self.keepaliveTick()
+        }
+    }
 
     private func connectAfresh(_ why: String) {
         queue.async {
@@ -415,6 +425,7 @@ public final class PolLink: NSObject {
             failAndRetry("protocol error: \(error)")
             return
         }
+        if let note = reader.takeResyncNote() { log("link resynced: \(note)") }
         // A record left half received (a lost GATT chunk) never completes: the keep-alive ends such a session.
         partialSince = reader.pendingBytes == 0 ? nil : (partialSince ?? Date())
     }
@@ -538,33 +549,38 @@ public final class PolLink: NSObject {
         keepalive?.cancel()
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now() + 25, repeating: 25)
-        // A ping, and — since 1.0.6 — a check that the session still answers (SilenceCheck): a channel can
-        // die without any stream error or disconnect (half-open), and until this check existed such a session
-        // posed as connected for minutes, in the foreground too (2026-11-30). While suspended this timer does
-        // not run, so a sleeping app never tears its own session down; on wake-up the probe is a fresh ping,
-        // which a live phone answers at once — the stale receive timestamp alone never condemns the session.
-        t.setEventHandler { [weak self] in
-            guard let self else { return }
-            if let p = self.partialSince, Date().timeIntervalSince(p) > 10 { self.failAndRetry("stream stalled mid-record"); return }
-            if self.session != nil {
-                let now = Date()
-                switch SilenceCheck.action(silentFor: now.timeIntervalSince(self.lastReceivedAt),
-                                           probingFor: self.silenceProbeAt.map { now.timeIntervalSince($0) }) {
-                case .probe:
-                    self.silenceProbeAt = now
-                    self.log("no traffic from the Android phone for \(Int(now.timeIntervalSince(self.lastReceivedAt))) s: probing the session")
-                case .dead:
-                    self.silenceProbeAt = nil
-                    self.failAndRetry("the Android phone stopped answering (silent \(Int(now.timeIntervalSince(self.lastReceivedAt))) s)")
-                    return
-                case .ok:
-                    break
-                }
-            }
-            self.sendNow(MsgType.ping, PingBody(ts: Int64(Date().timeIntervalSince1970 * 1000)))
-        }
+        t.setEventHandler { [weak self] in self?.keepaliveTick() }
         t.resume()
         keepalive = t
+    }
+
+    /// A ping, and — since 1.0.6 — a check that the session still answers (SilenceCheck): a channel can
+    /// die without any stream error or disconnect (half-open), and until this check existed such a session
+    /// posed as connected for minutes, in the foreground too (2026-11-30). While suspended this timer does
+    /// not run, so a sleeping app never tears its own session down; on wake-up the probe is a fresh ping,
+    /// which a live phone answers at once — the stale receive timestamp alone never condemns the session.
+    /// Also runs once when the app becomes active, so a session that died while it slept is probed at once.
+    private func keepaliveTick() {
+        if let p = partialSince, Date().timeIntervalSince(p) > 10 { failAndRetry("stream stalled mid-record"); return }
+        if session != nil {
+            let now = Date()
+            switch SilenceCheck.action(silentFor: now.timeIntervalSince(lastReceivedAt),
+                                       probingFor: silenceProbeAt.map { now.timeIntervalSince($0) }) {
+            case .probe:
+                silenceProbeAt = now
+                log("no traffic from the Android phone for \(Int(now.timeIntervalSince(lastReceivedAt))) s: probing the session")
+                // The probe's answer is due in 5 s: check it then, not at the next 25 s tick, so a dead
+                // session is rebuilt within seconds of the app coming to the front.
+                queue.asyncAfter(deadline: .now() + SilenceCheck.answerSeconds) { [weak self] in self?.keepaliveTick() }
+            case .dead:
+                silenceProbeAt = nil
+                failAndRetry("the Android phone stopped answering (silent \(Int(now.timeIntervalSince(lastReceivedAt))) s)")
+                return
+            case .ok:
+                break
+            }
+        }
+        sendNow(MsgType.ping, PingBody(ts: Int64(Date().timeIntervalSince1970 * 1000)))
     }
 }
 

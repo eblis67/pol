@@ -43,16 +43,41 @@ final class RecordStreamTests: XCTestCase {
         XCTAssertEqual(reader.pendingBytes, 103)
     }
 
-    /// A zero length after good records: the good ones come out first, then the stream fails.
+    /// A zero length after good records: the good ones come out first, then the reader hunts for the
+    /// next record instead of failing — a good record after the stray bytes still comes out (1.4.13).
+    /// Sealed bodies here are realistic (a real sealed body is at least a counter + tag + channel byte).
     func testZeroLengthAfterGoodRecords() throws {
         var reader = RecordReader()
         let good = Record(.hello, Data([9]))
-        reader.append(good.encoded() + Data([0, 0, 5, 5]))
+        let later = Record(.sealed, Data(repeating: 7, count: 30))
+        reader.append(good.encoded() + Data([0, 0]) + later.encoded())
         XCTAssertEqual(try reader.next(), good)
-        XCTAssertThrowsError(try reader.next()) { XCTAssertEqual($0 as? FramingError, .zeroLength) }
+        XCTAssertEqual(try reader.next(), later)
+        XCTAssertEqual(reader.takeResyncNote(), "resynced 1 time, skipped 2 B of junk")
+        XCTAssertNil(reader.takeResyncNote())
+        XCTAssertNil(try reader.next())
+        // Stray bytes alone wait for more, they do not fail the stream.
         var r2 = RecordReader()
         r2.append(good.encoded() + Data([0, 0]))
-        XCTAssertThrowsError(try r2.drain())
+        XCTAssertEqual(try r2.next(), good)
+        XCTAssertNil(try r2.next())
+    }
+
+    /// A stray prefix split across chunks, the record's head arriving later, still resyncs.
+    func testResyncAcrossChunks() throws {
+        var reader = RecordReader()
+        let later = Record(.sealed, Data(repeating: 7, count: 30))
+        reader.append(Data([0, 0]))
+        XCTAssertNil(try reader.next())
+        reader.append(later.encoded())
+        XCTAssertEqual(try reader.next(), later)
+    }
+
+    /// A stream that never resyncs gives up after a whole maximum-size record's worth of junk.
+    func testDesyncGivesUp() throws {
+        var reader = RecordReader()
+        reader.append(Data(repeating: 0, count: 65536 + 10))
+        XCTAssertThrowsError(try reader.drain()) { XCTAssertEqual($0 as? FramingError, .desynced) }
     }
 
     /// Random garbage never crashes the reader and never yields a record that opens in a session.

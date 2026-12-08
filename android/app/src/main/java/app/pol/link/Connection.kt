@@ -143,6 +143,7 @@ class Connection(val transport: Transport, private val keys: Keys, private val l
                 handle(r)
                 if (state == State.CLOSED) return
             }
+            reader.takeResyncNote()?.let { LinkLog.add("link resynced: $it") }
             partialSince = if (reader.pendingBytes == 0) 0L else partialSince.takeIf { it != 0L } ?: lastRx
         } catch (e: FramingException) {
             // What the reader was in the middle of when the stream desynchronised: bytes still pending, the
