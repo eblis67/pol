@@ -43,12 +43,19 @@ class HelperBridge(private val ctx: Context) {
     @Volatile var port: Int = prefs.getInt("port", 0).takeIf { it > 0 } ?: newPort()
         private set
 
-    private fun newPort(): Int = (47000 + SecureRandom().nextInt(2000)).also { prefs.edit().putInt("port", it).apply() }
+    private fun newPort(): Int = randomPort().also { prefs.edit().putInt("port", it).apply() }
     /** The running helper's token (set when we launch it; a new one each launch). */
     @Volatile private var token: String = prefs.getString("token", null) ?: newToken()
 
-    private fun newToken(): String = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+    private fun newToken(): String = randomToken()
         .also { prefs.edit().putString("token", it).apply() }
+
+    /** Pure generators: the launch below tries candidates first and only commits them once the
+     *  new helper answers — a failed launch used to overwrite the port/token in prefs at once,
+     *  so even a still-alive old helper became unreachable afterwards (2026-12-08). */
+    private fun randomPort(): Int = 47000 + SecureRandom().nextInt(2000)
+    private fun randomToken(): String =
+        ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
 
     @Volatile private var sock: Socket? = null
     @Volatile private var out: DataOutputStream? = null
@@ -86,8 +93,12 @@ class HelperBridge(private val ctx: Context) {
         Thread({ tryConnect() }, "helper-connect").start()
     }
 
-    @Synchronized fun tryConnect(): Boolean {
-        if (sock != null) return true
+    @Synchronized fun tryConnect(port: Int = this.port, token: String = this.token): Boolean {
+        // A socket already open belongs to the current port/token. A candidate launch must not
+        // claim it: committing candidate credentials while connected to the old helper would lose
+        // the old helper's port/token — the 2026-12-08 bug, through a race (another thread's
+        // ensureRunning reconnecting the old helper mid-launch).
+        if (sock != null) return port == this.port && token == this.token
         return try {
             val s = Socket()
             s.connect(InetSocketAddress("127.0.0.1", port), 500)
@@ -258,7 +269,9 @@ class HelperBridge(private val ctx: Context) {
      * that has happened, otherwise adbd can kill the child while the stream closes. It still stays in adbd's cgroup
      * (the shell user may not move itself out), so it ends when adbd stops: see [HelperLife] (issues #26, #29).
      */
-    fun launchCommand(): String {
+    fun launchCommand(): String = launchCommand(port, token)
+
+    fun launchCommand(port: Int, token: String): String {
         val apk = ctx.applicationInfo.sourceDir
         // Any older helper (previous install or token) is stopped first so the new one can take the port. The class
         // name is spelled through a variable so pkill never matches this launching shell itself.
@@ -276,6 +289,8 @@ class HelperBridge(private val ctx: Context) {
     private val launching = java.util.concurrent.atomic.AtomicBoolean(false)
     private val pool = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread(r, "helper-launch").apply { isDaemon = true } }
     @Volatile private var lastError = "helper did not connect"
+    /** The last launch failure, for the screen: the «شروع» button used to swallow it (2026-12-08). */
+    val lastStartError: String get() = lastError
     @Volatile private var nextAttemptAt = 0L
     @Volatile private var failures = 0
 
@@ -332,13 +347,23 @@ class HelperBridge(private val ctx: Context) {
         // No adbd to reach without Wi-Fi (Wireless debugging is off): say so instead of three ADB attempts (#26, #29).
         if (whyStopped() == "wifi") return "the Android phone is not on Wi-Fi, so Wireless debugging is off and the helper cannot start"
         var last = "helper did not connect"
-        token = newToken()   // a fresh token for every launch
-        port = newPort()
+        // Candidates first: the port/token are only committed once the new helper answers on
+        // them. Overwriting them up front lost a still-alive old helper on a failed launch.
+        val candPort = randomPort()
+        val candToken = randomToken()
         for (attempt in 1..3) {
-            val f = pool.submit<String> { Adb.get(ctx).shell(launchCommand()) }
+            val f = pool.submit<String> { Adb.get(ctx).shell(launchCommand(candPort, candToken)) }
             try {
                 f.get(12, TimeUnit.SECONDS)
-                repeat(25) { if (tryConnect()) return null; Thread.sleep(200) }
+                repeat(25) {
+                    if (tryConnect(candPort, candToken)) {
+                        port = candPort
+                        token = candToken
+                        prefs.edit().putInt("port", candPort).putString("token", candToken).apply()
+                        return null
+                    }
+                    Thread.sleep(200)
+                }
             } catch (t: Throwable) {
                 // Timeout or a dead session: throw the connection away so the next attempt starts clean.
                 f.cancel(true)

@@ -31,6 +31,7 @@ import app.pol.ext.phoneExtensions
 import app.pol.core.idRanges
 import app.pol.core.paginate
 import app.pol.data.ContactsRepo
+import app.pol.data.SmsInbox
 import app.pol.data.SmsNotify
 import app.pol.data.SmsParts
 import app.pol.data.Ussd
@@ -294,10 +295,17 @@ class Hub(private val app: PolApp) : ConnectionListener {
         // Start from the newest row now, so the first call logged after a restart is pushed live too.
         bg { if (lastCallId < 0) lastCallId = app.callLog.since(0, 1).lastOrNull()?.id ?: 0 }
         app.callLog.observe { bg { pushRecentCalls() } }
+        // The conversation list is preloaded once at start (SmsInbox cache), so the first open
+        // paints from warm data instead of paying the whole query cold (2026-12-08: over a minute
+        // on first open, instant on the second). A provider change invalidates the cache and the
+        // list is re-read in the background, warm again before the next open.
+        bg { SmsInbox.preload(app.sms) }
         // Read on the Android phone itself (or by its SMS app): the iPhone follows, at most every 2 s.
         app.sms.changeListener = {
+            SmsInbox.invalidate()
             if (unreadPushPending.compareAndSet(false, true)) work.schedule({
                 unreadPushPending.set(false)
+                bg { SmsInbox.preload(app.sms) }
                 pushUnread()
             }, 2, TimeUnit.SECONDS)
         }
@@ -1234,7 +1242,8 @@ class Hub(private val app: PolApp) : ConnectionListener {
         pendingDial?.let { p ->
             if (info.dir == "out" && info.state in setOf("dialing", "connecting") &&
                 SystemClock.elapsedRealtime() - p.atMs < 30_000) {
-                Log.i(TAG, "outgoing call: dial request ${p.requestId} from ${p.client} ↔ call ${info.cid}")
+                // LinkLog, not just logcat: a problem report must show whether a dial became a call.
+                LinkLog.add("outgoing call: dial request ${p.requestId} from ${p.client} ↔ call ${info.cid} (${info.state})")
                 pendingDial = null
             }
         }

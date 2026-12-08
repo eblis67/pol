@@ -55,6 +55,10 @@ class MainActivity : Activity() {
     private var qrBitmap: Bitmap? = null
     private var qrLegacy = false
     private var wizardOpen = false
+    /** What the last «شروع» tap on the audio helper answered: the button used to swallow it
+     *  and show nothing at all (2026-12-08), so a helper that would not start looked identical
+     *  to one that had never been tried. Shown under the audio card until it starts. */
+    private var helperStartError: String? = null
     private val listener: () -> Unit = { main.post { render() } }
 
     /** Runtime permissions this Android version knows — the list lives in [SetupWizard] so the setup
@@ -266,6 +270,9 @@ class MainActivity : Activity() {
         // Wireless debugging exists from Android 11; before that only TCP adb (below) can start the helper.
         if (android.os.Build.VERSION.SDK_INT >= 30) setup.addView(step(getString(R.string.step_n, 5, getString(R.string.step_adb)), adbDone, getString(R.string.action_pair),
             help = getString(R.string.help_adb)) { startAdbPairing() })
+        // Pairing is re-doable even after it once succeeded: the stored "paired" flag is never
+        // re-verified, so a lapsed pairing used to leave no way back in (2026-12-08).
+        if (adbDone && android.os.Build.VERSION.SDK_INT >= 30) setup.addView(button(getString(R.string.action_pair_again), secondary = true) { startAdbPairing() })
 
         // Legacy TCP adb: opt-in, for Android 10 (no Wireless debugging) or a phone without a trusted Wi-Fi network.
         val tcpOn = app.prefs.getBoolean(Adb.PREF_LEGACY, false)
@@ -287,11 +294,22 @@ class MainActivity : Activity() {
         }
         val h = app.hub.audio.helperStatus()
         val running = h.optString("state") == "running"
+        if (running) helperStartError = null
         audio.addView(step(getString(R.string.step_helper), running, getString(R.string.action_start),
             if (running) getString(R.string.helper_running, h.optString("method", "auto")) +
                 (h.optString("capture").takeIf { it.isNotEmpty() }?.let { " · " + getString(R.string.helper_capture, it) } ?: "") else getString(R.string.helper_stopped)) {
-            Thread { app.hub.helper.ensureRunning(); app.hub.refresh() }.start()
+            Thread {
+                val err = app.hub.helper.ensureRunning()
+                main.post { helperStartError = err; render() }
+            }.start()
         })
+        // The reason the last start failed, in plain words — and a way back in: pairing is
+        // re-doable from here, not a one-time setup (the owner's complaint, 2026-12-08: once
+        // set up, it could never be set up again).
+        if (!running) {
+            helperStartError?.let { audio.addView(label(getString(R.string.helper_last_error, helperErrorFa(it)), R.color.warn, 13f)) }
+            audio.addView(button(getString(R.string.action_pair_again), secondary = true) { startAdbPairing() })
+        }
         // Without Wi-Fi Android turns Wireless debugging off, and adbd stops with the helper in it (issues #26, #29).
         if (h.optString("why") == "wifi") audio.addView(label(getString(R.string.helper_why_wifi), R.color.warn, 13f))
         if (h.optBoolean("needsWifi")) {
@@ -448,16 +466,31 @@ class MainActivity : Activity() {
         val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(6)) }
         row.addView(label(getString(R.string.step_n, n, getString(def.titleRes)), R.color.text, 16f))
         row.addView(label(getString(if (done) R.string.done else R.string.missing), if (done) R.color.ok else R.color.warn, 13f))
-        if (!done) {
-            row.addView(label(getString(def.helpRes), R.color.muted, 13f))
+        // The pairing step stays re-doable even when it once passed: its "done" is a stored flag
+        // that is never re-verified, so a lapsed pairing used to hide the only way back in.
+        if (!done || def.id == SetupWizard.ID_ADB) {
+            if (!done) row.addView(label(getString(def.helpRes), R.color.muted, 13f))
+            if (def.id == SetupWizard.ID_HELPER) helperStartError?.let {
+                row.addView(label(getString(R.string.helper_last_error, helperErrorFa(it)), R.color.warn, 13f))
+            }
             val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            if (def.actionRes != 0) buttons.addView(button(getString(def.actionRes)) { wizardAction(def) })
+            if (def.actionRes != 0) buttons.addView(button(getString(
+                if (done && def.id == SetupWizard.ID_ADB) R.string.action_pair_again else def.actionRes)) { wizardAction(def) })
             if (def.confirm) buttons.addView(button(getString(R.string.wizard_i_did_it), secondary = true) {
                 SetupWizard.setConfirmed(app, def.id, true); render()
             })
             row.addView(buttons)
         }
         return row
+    }
+
+    /** The helper's launch failure in plain words (the raw reasons are adb's English). */
+    private fun helperErrorFa(err: String): String = when {
+        err.contains("not connected", ignoreCase = true) -> getString(R.string.helper_err_adb)
+        err.contains("timed out", ignoreCase = true) -> getString(R.string.helper_err_timeout)
+        err.contains("Wi-Fi", ignoreCase = true) || err.contains("wifi", ignoreCase = true) -> getString(R.string.helper_err_wifi)
+        err == "starting" -> getString(R.string.helper_err_starting)
+        else -> err
     }
 
     /** What a wizard step's action button does: the verified steps reuse the Setup card's own flows; the
@@ -469,7 +502,10 @@ class MainActivity : Activity() {
             SetupWizard.ID_DIALER -> askDialerRole()
             SetupWizard.ID_BATTERY -> askBatteryExemption()
             SetupWizard.ID_ADB -> startAdbPairing()
-            SetupWizard.ID_HELPER -> Thread { app.hub.helper.ensureRunning(); app.hub.refresh() }.start()
+            SetupWizard.ID_HELPER -> Thread {
+                val err = app.hub.helper.ensureRunning()
+                main.post { helperStartError = err; render() }
+            }.start()
             else -> {
                 val intent = SetupWizard.settingsIntent(def.id, SetupWizard.detectBrand(), packageName)
                 if (intent != null && runCatching { startActivity(intent) }.isFailure)

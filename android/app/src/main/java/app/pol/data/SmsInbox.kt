@@ -50,17 +50,27 @@ class SmsInbox(private val repo: SmsRepo) {
      * table, unread counts from one narrow pass over the unread rows, addresses resolved from
      * canonical-address ids (cached for the process). If the conversations table cannot be
      * read on this phone, the old summarised scan is the fallback, with a smaller cap.
+     *
+     * The result is cached for the process (see [preload]): the first open after a cold start
+     * used to pay the whole query + counts + address resolutions before first paint — over a
+     * minute on this phone on 1.4.13, while the second open was instant from the warm caches.
+     * A provider change invalidates the cache (wired in Hub's changeListener), so what the
+     * list shows is never older than the last change.
      */
     fun threads(limit: Int = 200): List<SmsThread> {
+        if (limit == DEFAULT_LIMIT) cachedThreads?.let { return it }
         val convs = repo.conversations(limit)
-        if (convs != null) {
+        val rows = if (convs != null) {
             val counts = repo.unreadThreadCounts() ?: emptyMap()
-            return convs.map { row ->
+            convs.map { row ->
                 SmsThread(row.thread, addressOf(row.recipientIds), row.snippet, row.date,
                     counts[row.thread] ?: 0, null)
             }
+        } else {
+            summarizeThreads(repo.query(null, null, "date DESC", 2000), limit)
         }
-        return summarizeThreads(repo.query(null, null, "date DESC", 2000), limit)
+        if (limit == DEFAULT_LIMIT) cachedThreads = rows
+        return rows
     }
 
     /** The newest [limit] messages of a conversation, oldest first: the thread screen's first
@@ -99,5 +109,19 @@ class SmsInbox(private val repo: SmsRepo) {
         /** Canonical-address resolutions are stable for the life of the process; caching them
          *  keeps repeat inbox opens free of provider round-trips. */
         private val addressCache = java.util.concurrent.ConcurrentHashMap<Long, String>()
+        const val DEFAULT_LIMIT = 200
+        /** The conversation list as last read (see [threads]): warm before the first open. */
+        @Volatile private var cachedThreads: List<SmsThread>? = null
+
+        /** Reads the list once, off the UI thread, so the first open paints from the cache.
+         *  Safe to call repeatedly; a provider change (see [invalidate]) is what refreshes it. */
+        fun preload(repo: SmsRepo) {
+            runCatching { SmsInbox(repo).threads() }
+        }
+
+        /** A provider change means the cached list may be stale; the next open re-reads it. */
+        fun invalidate() {
+            cachedThreads = null
+        }
     }
 }

@@ -93,6 +93,11 @@ class SmsActivity : Activity() {
     private var loadInFlight = false
     private var loadQueued = false
     private var renderTimerPending = false
+    /** Generation of the load now running: a load whose thread never returns (a provider
+     *  query stuck) is abandoned by the watchdog, and its late result must not land on a
+     *  newer load's screen — or clear the newer load's in-flight flag. */
+    private var loadGen = 0
+    private var loadWatchdog: Runnable? = null
     private var scrollOnNextLoad = false
     private var progress: ProgressBar? = null
     /** Highest incoming id this screen has already marked read: its own mark must not re-mark. */
@@ -181,6 +186,7 @@ class SmsActivity : Activity() {
         observer = null
         main.removeCallbacks(pendingRender)
         renderTimerPending = false
+        loadWatchdog?.let { main.removeCallbacks(it); loadWatchdog = null }
         super.onPause()
     }
 
@@ -214,20 +220,50 @@ class SmsActivity : Activity() {
         loadInFlight = true
         if (!firstLoadDone) showProgress()
         val tid = threadId
+        val gen = ++loadGen
         if (tid >= 0) title.text = nameOf(addr) ?: addr else title.text = getString(R.string.section_messages)
+        // A load whose thread never returns (a provider query stuck) used to spin for ever:
+        // the spinner stayed, every later change queued behind the stuck flag, and nothing
+        // ever painted (2026-12-08: over a minute on loading, nothing at all). After
+        // LOAD_TIMEOUT_MS the stuck load is abandoned and the screen offers a retry instead.
+        loadWatchdog?.let { main.removeCallbacks(it) }
+        val w = Runnable {
+            if (!loadInFlight || gen != loadGen) return@Runnable
+            CrashTrap.record("smsActivity.loadTimeout", RuntimeException("SMS load did not return in 20 s"))
+            loadGen++   // the stuck load's late result is stale now
+            loadInFlight = false
+            hideProgress()
+            showLoadRetry()
+        }
+        loadWatchdog = w
+        main.postDelayed(w, LOAD_TIMEOUT_MS)
         Thread {
             try {
-                if (tid >= 0) loadThread(tid) else loadList()
+                if (tid >= 0) loadThread(tid, gen) else loadList(gen)
             } catch (t: Throwable) {
                 CrashTrap.record("smsActivity.load", t)
-                main.post { hideProgress(); loadDone() }
+                main.post { if (gen == loadGen) { hideProgress(); loadDone() } }
             }
         }.start()
     }
 
     private fun loadDone() {
         loadInFlight = false
+        loadWatchdog?.let { main.removeCallbacks(it); loadWatchdog = null }
         if (loadQueued) { loadQueued = false; render() }
+    }
+
+    /** What the screen shows when a load never returned: the stall, and a retry — never a spinner for ever. */
+    private fun showLoadRetry() {
+        list.removeAllViews()
+        list.addView(label(getString(R.string.sms_load_slow), R.color.warn, 15f))
+        list.addView(Button(this).apply {
+            text = getString(R.string.sms_retry); isAllCaps = false
+            setTextColor(color(R.color.background))
+            background = GradientDrawable().apply { setColor(color(R.color.accent)); cornerRadius = dp(24).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(-2, dp(42)).apply { topMargin = dp(8) }
+            setOnClickListener { list.removeAllViews(); startLoad() }
+        })
     }
 
     private fun showProgress() {
@@ -247,7 +283,7 @@ class SmsActivity : Activity() {
         progress = null
     }
 
-    private fun loadList() {
+    private fun loadList(gen: Int) {
         val rows = inbox.threads()
         // Every name the list needs, resolved in ONE pass over the contacts' numbers
         // (ContactsRepo.namesFor). This used to call nameOf per conversation — a separate
@@ -264,6 +300,7 @@ class SmsActivity : Activity() {
         }
         val sig = rows.map { "${it.thread}|${it.date}|${it.unread}|${it.addr}" }
         main.post {
+            if (gen != loadGen) return@post   // abandoned by the watchdog; a newer load owns the screen
             if (threadId >= 0 || compose || isFinishing) { loadDone(); return@post }
             hideProgress()
             firstLoadDone = true
@@ -330,7 +367,7 @@ class SmsActivity : Activity() {
         return row
     }
 
-    private fun loadThread(tid: Long) {
+    private fun loadThread(tid: Long, gen: Int) {
         // The window this screen shows: on the first load only the newest page (one extra
         // row tells whether older history exists); afterwards, everything from the paged-in
         // floor to the newest — so a provider change never shrinks what is on screen, and a
@@ -363,6 +400,7 @@ class SmsActivity : Activity() {
         }
         val sig = msgs.map { it.id to it.box }
         main.post {
+            if (gen != loadGen) return@post   // abandoned by the watchdog; a newer load owns the screen
             if (threadId != tid || isFinishing) { loadDone(); return@post }
             hideProgress()
             val first = !firstLoadDone
@@ -748,6 +786,8 @@ class SmsActivity : Activity() {
         const val RENDER_DEBOUNCE_MS = 300L
         /** Messages per page in a conversation: the first paint, and each «older» tap. */
         const val PAGE_SIZE = 100
+        /** A load that has not returned by then is abandoned for a retry (see [startLoad]). */
+        const val LOAD_TIMEOUT_MS = 20_000L
         const val EXTRA_THREAD = "sms_thread"
         const val EXTRA_ADDR = "sms_addr"
         const val EXTRA_COMPOSE = "sms_compose"

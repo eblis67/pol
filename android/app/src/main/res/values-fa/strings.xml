@@ -17,6 +17,8 @@
     <string name="sms_open">دیدن پیامک‌ها</string>
     <string name="sms_empty">هنوز پیامکی نیست.</string>
     <string name="sms_load_older">پیام‌های قدیمی‌تر</string>
+    <string name="sms_load_slow">بارگذاری پیام‌ها طول کشید.</string>
+    <string name="sms_retry">تلاش دوباره</string>
     <string name="sms_reply_hint">پیام…</string>
     <string name="sms_send">فرستادن</string>
     <string name="sms_send_failed">پیام فرستاده نشد.</string>
@@ -180,6 +182,7 @@
     <string name="action_grant">اعطا</string>
     <string name="action_set">تنظیم</string>
     <string name="action_pair">جفت کردن</string>
+    <string name="action_pair_again">جفت کردن دوباره</string>
     <string name="action_start">شروع</string>
     <string name="action_selftest">آزمون صدای تماس</string>
     <string name="step_adb_tcp">اشکال‌زدایی TCP (اندروید ۸ تا ۱۰ یا بدون Wi-Fi)</string>
@@ -200,6 +203,11 @@
     <string name="missing">لازم است</string>
     <string name="helper_running">در حال اجرا (%1$s)</string>
     <string name="helper_stopped">متوقف</string>
+    <string name="helper_last_error">آخرین خطا: %1$s</string>
+    <string name="helper_err_adb">به اشکال‌زدایی وصل نشد</string>
+    <string name="helper_err_timeout">اشکال‌زدایی دیر جواب داد</string>
+    <string name="helper_err_wifi">گوشی به وای‌فای وصل نیست و اشکال‌زدایی بی‌سیم خاموش است</string>
+    <string name="helper_err_starting">در حال شروع…</string>
     <string name="helper_why_wifi">دستیار صدا راه نمی‌افتد: این گوشی به Wi-Fi وصل نیست و اندروید اشکال‌زدایی بی‌سیم را خاموش کرده است. برای راه‌اندازی به Wi-Fi وصل شوید. برای گوشی بدون Wi-Fi، اشکال‌زدایی TCP را راه بیندازید (بخش راه‌اندازی).</string>
     <string name="helper_needs_wifi">وقتی این گوشی از Wi-Fi جدا شود صدای تماس قطع می‌شود: اندروید اشکال‌زدایی بی‌سیم را خاموش می‌کند و دستیار صدا هم با آن متوقف می‌شود. با روشن بودن اشکال‌زدایی USB، دستیار بدون Wi-Fi هم کار می‌کند (کابل لازم نیست؛ بعضی برنامه‌های بانکی وقتی روشن است اجرا نمی‌شوند).</string>
     <string name="action_usb_debugging">روشن کردن اشکال‌زدایی USB</string>

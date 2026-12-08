@@ -60,8 +60,14 @@ object NumberActions {
     }
 
     private fun dial(activity: Activity, number: String, sub: Int?) {
-        val err = CallRegistry.dial(activity, number, sub)
-        if (err != null) Toast.makeText(activity, R.string.call_failed, Toast.LENGTH_LONG).show()
+        // Off the main thread: dialling now verifies the call materialised (up to a few seconds
+        // of polling) before reporting success, and must never freeze this screen.
+        Thread {
+            val err = CallRegistry.dial(activity, number, sub)
+            if (err != null) main.post {
+                if (!activity.isFinishing) Toast.makeText(activity, R.string.call_failed, Toast.LENGTH_LONG).show()
+            }
+        }.start()
     }
 
     fun openSms(activity: Activity, number: String) {

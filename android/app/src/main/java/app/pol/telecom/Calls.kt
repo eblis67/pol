@@ -290,20 +290,70 @@ object CallRegistry {
     fun speaker(on: Boolean) =
         service?.setAudioRoute(if (on) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_WIRED_OR_EARPIECE) != null
 
-    /** Places a real cellular call. [dryRun] validates without dialing. */
+    /**
+     * Places a real cellular call. [dryRun] validates without dialing.
+     *
+     * `placeCall` returns void and can fail without throwing: on this phone (2026-12-08) the hub
+     * accepted three dials, `placeCall` threw nothing, and no call ever appeared — the iPhone rang
+     * pointlessly for 30 s while the hub believed the dial had succeeded. So placing is not done
+     * until a call is seen: `TelecomManager.callState` (independent of our InCallService binding,
+     * which can lag a cold start by seconds) and this registry are polled briefly, and when the
+     * first attempt leaves the phone idle the dial is tried once more without an explicit account
+     * — an account handle this Telecom build will not use is the likeliest silent drop, and the
+     * retry only runs when no call exists, so it can never double-dial. Returns null on success,
+     * else a short reason (never the number).
+     */
     @SuppressLint("MissingPermission")
     fun dial(ctx: Context, number: String, sub: Int?, dryRun: Boolean = false): String? {
         val clean = number.filter { it.isDigit() || it in "+*#," }
-        if (clean.isEmpty()) return "empty number"
-        val extras = Bundle()
-        app.sims.accountFor(sub)?.let { extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, it) }
+        // The error rides back in CALL_DIALED and the iPhone shows it after «تماس ناموفق», so
+        // hub-made errors are Persian; a placeCall exception keeps its own (diagnostic) text.
+        if (clean.isEmpty()) return "شماره‌ای نیست"
+        val tm = ctx.getSystemService(TelecomManager::class.java)
         if (dryRun) return null
+        val account = runCatching { app.sims.accountFor(sub) }.getOrNull()
+        val before = runCatching { tm.callState }.getOrDefault(TelecomManager.CALL_STATE_IDLE)
+        val first = placeOnce(tm, clean, account)
+        if (first == null) {
+            if (materialized(tm)) return null
+            Log.w(TAG, "dial: placeCall returned but no call appeared (sub=$sub account=${account != null} callState=$before); retrying without an account")
+        } else {
+            Log.w(TAG, "dial: placeCall threw ($first); retrying without an account")
+        }
+        val second = placeOnce(tm, clean, null)
+        if (second == null && materialized(tm)) {
+            Log.i(TAG, "dial: retry without an account placed the call (the explicit account was dropped)")
+            return null
+        }
+        val err = second ?: "تماس شروع نشد"
+        Log.w(TAG, "dial failed: $err (sub=$sub account=${account != null} callState=$before)")
+        return err
+    }
+
+    /** One `placeCall`: the number with the given account (or none), catching what Telecom throws. */
+    @SuppressLint("MissingPermission")
+    private fun placeOnce(tm: TelecomManager, clean: String, account: android.telecom.PhoneAccountHandle?): String? {
+        val extras = Bundle()
+        account?.let { extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, it) }
         return try {
-            ctx.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", clean, null), extras)
+            tm.placeCall(Uri.fromParts("tel", clean, null), extras)
             null
         } catch (t: Throwable) {
             t.message ?: t.javaClass.simpleName
         }
+    }
+
+    /** True once a call exists: our registry saw it, or Telecom's own state says the phone is in a call.
+     *  Waits briefly — the InCallService bind after a cold start lags the call itself. */
+    @SuppressLint("MissingPermission")
+    private fun materialized(tm: TelecomManager): Boolean {
+        repeat(10) {
+            if (active().isNotEmpty()) return true
+            if (runCatching { tm.callState }.getOrDefault(TelecomManager.CALL_STATE_IDLE) != TelecomManager.CALL_STATE_IDLE) return true
+            Thread.sleep(250)
+        }
+        return active().isNotEmpty() ||
+            runCatching { tm.callState }.getOrDefault(TelecomManager.CALL_STATE_IDLE) != TelecomManager.CALL_STATE_IDLE
     }
 }
 

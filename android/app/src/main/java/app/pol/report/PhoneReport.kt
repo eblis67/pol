@@ -42,12 +42,15 @@ object PhoneReport {
         // The helper (the shell user) sees what the app cannot: dumpsys, all of Pol's log lines, system properties.
         val adbReady = Adb.hasSecureSettings(app) && (app.prefs.getBoolean("adb_paired", false) || app.prefs.getBoolean(Adb.PREF_LEGACY, false))
         val helperErr = if (helper.connected && !helper.isStale) null else if (adbReady) runCatching { helper.ensureRunning(10_000) }.getOrElse { it.message } else "Wireless debugging is not set up"
+        // Live, not the stored flag: "paired" was set once at pairing time and never re-verified,
+        // so it kept saying true while adbd had forgotten Pol's key (2026-12-08). Null: never set up.
+        val adbLive = if (!adbReady) null else runCatching { Adb.get(app).ensureConnected() }.getOrDefault(false)
         val diag = if (helperErr == null) runCatching { helper.request("diag", 20, JSONObject().put("logcat", true)) }.getOrNull() else null
         val net = if (helperErr == null) runCatching { helper.net() }.getOrNull() else null
         val props = diag?.optJSONObject("props")
 
         device(r, app, props)
-        setup(r, app, helperErr)
+        setup(r, app, helperErr, adbLive)
         smsRole(r, app)
         link(r, app, net)
         telephony(r, app)
@@ -91,7 +94,7 @@ object PhoneReport {
         s.kv("Locale", app.resources.configuration.locales[0]?.toLanguageTag()).kv("ABI", Build.SUPPORTED_ABIS.joinToString(", "))
     }
 
-    private fun setup(r: ProblemReport, app: PolApp, helperErr: String?) {
+    private fun setup(r: ProblemReport, app: PolApp, helperErr: String?, adbLive: Boolean?) {
         val s = r.section("Setup")
         val (granted, missing) = permissions(app)
         s.kv("Permissions granted", granted.joinToString(", ")).kv("Permissions missing", missing.joinToString(", ").ifEmpty { "none" })
@@ -102,7 +105,8 @@ object PhoneReport {
         s.kv("SMS role held by Pol (RoleManager)", SmsRole.roleHeld(app)?.toString() ?: "n/a")
         s.kv("Battery optimisation off for Pol", app.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(app.packageName))
         s.kv("Secure settings granted (over ADB)", Adb.hasSecureSettings(app))
-        s.kv("Wireless debugging paired", app.prefs.getBoolean("adb_paired", false))
+        s.kv("Wireless debugging paired (stored flag)", app.prefs.getBoolean("adb_paired", false))
+        s.kv("Wireless debugging reachable now", adbLive?.toString() ?: "not set up")
         s.kv("Wireless debugging on", Settings.Global.getInt(app.contentResolver, "adb_wifi_enabled", 0) == 1)
         s.kv("USB debugging on (helper outlives Wi-Fi)", Adb.usbDebugging(app))
         s.kv("TCP adb (legacy)", if (app.prefs.getBoolean(Adb.PREF_LEGACY, false)) "on, port ${app.prefs.getInt(Adb.PREF_LEGACY_PORT, 5555)}" else "off")
