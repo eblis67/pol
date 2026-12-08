@@ -19,6 +19,7 @@ import app.pol.audio.PcmuCodec
 import app.pol.audio.VoiceCodec
 import app.pol.core.AudioFrame
 import app.pol.core.CallInfo
+import app.pol.core.DialFreshness
 import app.pol.core.Ext
 import app.pol.core.Feature
 import app.pol.core.FeatureSettings
@@ -152,6 +153,12 @@ class Hub(private val app: PolApp) : ConnectionListener {
      *  instead of a hang-up and a call that seem unrelated. */
     private data class PendingDial(val client: String, val requestId: Int?, val atMs: Long)
     @Volatile private var pendingDial: PendingDial? = null
+    /** Dial requests the client ended before the op arrived (request id → cancelled at, ms). A dial
+     *  older than the freshness window is refused as stale anyway, so entries live only a little
+     *  longer than that window; see pruneCancelledDials. */
+    private val cancelledDials = ConcurrentHashMap<Int, Long>()
+    private fun pruneCancelledDials(now: Long) =
+        cancelledDials.entries.removeIf { now - it.value > DialFreshness.MAX_AGE_MS * 4 }
     private val unreadPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
     private val contactsPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
     private val listsPushPending = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -565,13 +572,38 @@ class Hub(private val app: PolApp) : ConnectionListener {
                 // indistinguishable in a problem report from one the hub refused. Both lines go to the link
                 // log, which the report carries; the number itself is never logged.
                 LinkLog.add("call.dial from ${c.name} (request ${m.id})")
-                if (!dry(c)) audio.claim(c)
-                val sub = if (m.b.has("sub")) m.b.getInt("sub") else null
-                val err = CallRegistry.dial(app, m.b.optString("num"), sub, dry(c))
+                val now = System.currentTimeMillis()
+                pruneCancelledDials(now)
+                val sentAt = m.b.optLong("ts", 0)
+                val err = when {
+                    // The user ended the attempt before this op arrived: never place it.
+                    m.id != null && cancelledDials.containsKey(m.id) -> "cancelled"
+                    // A dial has no business arriving late: the user gave up long ago, and the op was held
+                    // in a dead link's buffers (2026-12-08: a dial placed itself up to ~5 minutes late).
+                    !DialFreshness.fresh(sentAt, now) -> "stale dial"
+                    else -> {
+                        if (!dry(c)) audio.claim(c)
+                        val sub = if (m.b.has("sub")) m.b.getInt("sub") else null
+                        CallRegistry.dial(app, m.b.optString("num"), sub, dry(c))
+                    }
+                }
                 // Remember the request, so onCall can log which call it became (see pendingDial).
                 if (err == null && !dry(c)) pendingDial = PendingDial(c.name, m.id, SystemClock.elapsedRealtime())
                 LinkLog.add("call.dial ${m.id}: ${if (err == null) "accepted" else "refused: $err"}")
                 c.send(Message(T.CALL_DIALED, JSONObject().put("ok", err == null).apply { err?.let { put("err", it) } }, re = m.id))
+            }
+            // The client ended the dial attempt (hung up while it was still ringing locally): remember the
+            // request, so the dial op is refused if it still arrives late instead of placing a call the
+            // user no longer wants. Entries are pruned (see pruneCancelledDials): a dial older than the
+            // freshness window is refused as stale anyway.
+            T.CALL_DIAL_CANCEL -> {
+                val dialId = m.b.optInt("dial", -1)
+                if (dialId >= 0) {
+                    val now = System.currentTimeMillis()
+                    cancelledDials[dialId] = now
+                    pruneCancelledDials(now)
+                    LinkLog.add("call.dial $dialId: cancelled by the ${c.name}")
+                }
             }
             // Link tab switches on the iPhone: mobile data, Wi-Fi hotspot, Bluetooth tethering (via the helper)
             // and "Share VPN" (Pol's own proxy). The state also says whether a VPN is up on the Android phone.

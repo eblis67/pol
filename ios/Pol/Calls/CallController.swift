@@ -46,6 +46,9 @@ final class CallController: NSObject {
     private var info: [UUID: CallInfo] = [:]
     /// Outgoing call started on the iPhone, waiting for the Android phone to report its call id.
     private var pendingOutgoing: UUID?
+    /// The request id the pending dial was sent with, so ending the attempt can cancel it on the Android
+    /// phone (1.4.13): a dial that arrives late must never place itself.
+    private var pendingDialId: Int?
     private var pendingSub: Int?
     /// Actions we created ourselves to mirror something done on the Android phone (must not be echoed back).
     private var mirrored = Set<UUID>()
@@ -379,6 +382,7 @@ final class CallController: NSObject {
                 return
             } else if let uuid = pendingOutgoing {
                 pendingOutgoing = nil
+                pendingDialId = nil
                 dialWatchdog?.cancel()
                 bind(c.cid, uuid)
                 placedHere.insert(uuid)
@@ -541,6 +545,7 @@ final class CallController: NSObject {
         for (_, uuid) in uuids { reportEnded(uuid, .failed) }
         uuids.removeAll(); cids.removeAll(); lastState.removeAll(); info.removeAll(); remote.removeAll()
         if let p = pendingOutgoing { reportEnded(p, .failed); pendingOutgoing = nil }
+        pendingDialId = nil
         hungUp.reset(); endTimers.values.forEach { $0.cancel() }; endTimers.removeAll()
         endedHere.removeAll(); answeredHere.removeAll(); startPerformed.removeAll(); mirrored.removeAll()
         reportedConnecting.removeAll(); reportedConnected.removeAll(); cancelledDialAt = nil; speakerWanted = false
@@ -571,6 +576,7 @@ final class CallController: NSObject {
     /// instead of showing "dialing" with our ringback for ever.
     func dialAccepted() {
         guard let p = pendingOutgoing else { return }
+        pendingDialId = nil   // the dial became a call: ending it now uses the call id, not a cancel
         dialWatchdog?.cancel()
         dialWatchdog = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(30))
@@ -585,6 +591,7 @@ final class CallController: NSObject {
         if let p = pendingOutgoing {
             reportEnded(p, .failed)
             pendingOutgoing = nil
+            pendingDialId = nil
             dialWatchdog?.cancel()
             model.audio.ringback = false   // another call may still be live: its audio must not carry our ringback
             cleanup(p, flash: false)   // screen closed (no full-screen view left for the next ring); "Call failed" says it
@@ -704,7 +711,7 @@ extension CallController: CXProviderDelegate {
         MainActor.assumeIsolatedCompat {
             guard provider === self.provider else { return }
             self.uuids.removeAll(); self.cids.removeAll(); self.lastState.removeAll(); self.info.removeAll()
-            self.pendingOutgoing = nil; self.mirrored.removeAll(); self.answeredHere.removeAll()
+            self.pendingOutgoing = nil; self.pendingDialId = nil; self.mirrored.removeAll(); self.answeredHere.removeAll()
             self.reportedConnecting.removeAll(); self.reportedConnected.removeAll(); self.startPerformed.removeAll()
             self.remote.removeAll(); self.hungUp.reset(); self.endedHere.removeAll()
             self.audioSessionActive = false; self.speakerWanted = false
@@ -790,7 +797,9 @@ extension CallController {
                 model.lastError = String(localized: "Link down")
             } else {
                 model.audio.ringback = true
-                model.link.send(MsgType.callDial, CallDial(num: number, sub: pendingSub), expectReply: true)
+                // The dial is stamped with when it was sent (1.4.13): the Android phone refuses a dial
+                // older than 30 s instead of placing a call minutes late, after the user gave up.
+                pendingDialId = model.link.send(MsgType.callDial, CallDial(num: number, sub: pendingSub, ts: Int64(Date().timeIntervalSince1970 * 1000)), expectReply: true)
                 armDialNoReplyWatchdog(uuid)
             }
         }
@@ -829,6 +838,12 @@ extension CallController {
             lastState[cid] = nil
             info[uuid] = nil
         } else if pendingOutgoing == uuid {
+            // The dial may still be on its way (held in a dead link's buffers): tell the Android phone
+            // to drop it, so it never places a call the user no longer wants (2026-12-08: a dial placed
+            // itself minutes late). The hub also refuses any dial older than 30 s, in case this cancel
+            // never arrives — a link that is down swallows the cancel just as it swallowed the dial.
+            if let d = pendingDialId { model.link.send(MsgType.callDialCancel, DialCancel(dial: d)) }
+            pendingDialId = nil
             pendingOutgoing = nil
             cancelledDialAt = Date()
             cancelledNumber = pendingNumber

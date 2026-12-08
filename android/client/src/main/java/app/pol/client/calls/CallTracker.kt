@@ -58,6 +58,9 @@ class CallTracker(private val link: LinkPort, private val sink: CallSink, privat
     private var hungUp = HangUpGuard()
     /** Outgoing call started here, waiting for the Android phone to report its call id. */
     var pendingOutgoing: String? = null; private set
+    /** The request id the pending dial was sent with, so ending the attempt can cancel it on the
+     *  Android phone (1.4.13): a dial that arrives late must never place itself. */
+    private var pendingDialId: Int? = null
     private var pendingNumber = ""
     private var pendingSub: Int? = null
     /** The user hung up an outgoing call before the Android phone reported it: end it as soon as it shows up. */
@@ -156,6 +159,7 @@ class CallTracker(private val link: LinkPort, private val sink: CallSink, privat
                 }
                 p != null && !c.isIncoming -> {
                     pendingOutgoing = null
+                    pendingDialId = null
                     dialToken++
                     bind(c.cid, p)
                     placedHere += p
@@ -243,7 +247,7 @@ class CallTracker(private val link: LinkPort, private val sink: CallSink, privat
         for (local in locals.values) sink.ended(local, EndReason.FAILED)
         pendingOutgoing?.let { sink.ended(it, EndReason.FAILED) }
         locals.clear(); cids.clear(); lastState.clear(); info.clear(); remote.clear(); connectedAt.clear()
-        pendingOutgoing = null; pendingNumber = ""; cancelledNumber = ""; cancelledDialAt = 0; dialToken++
+        pendingOutgoing = null; pendingDialId = null; pendingNumber = ""; cancelledNumber = ""; cancelledDialAt = 0; dialToken++
         hungUp.reset(); answeredHere.clear(); holdRequested.clear(); placedHere.clear(); answerCueGiven.clear()
         updateUplink()
         sink.ringback(false)
@@ -254,6 +258,7 @@ class CallTracker(private val link: LinkPort, private val sink: CallSink, privat
     /** The Android phone accepted the dial: if it never reports a call for it, fail it after 30 s. */
     fun dialAccepted() {
         val p = pendingOutgoing ?: return
+        pendingDialId = null   // the dial became a call: ending it now uses the call id, not a cancel
         val token = ++dialToken
         schedule(30_000) {
             if (dialToken == token && pendingOutgoing == p) { sink.log("dial: no call from the Android phone after 30 s"); dialFailed() }
@@ -263,6 +268,7 @@ class CallTracker(private val link: LinkPort, private val sink: CallSink, privat
     fun dialFailed() {
         val p = pendingOutgoing ?: return
         pendingOutgoing = null
+        pendingDialId = null
         dialToken++
         sink.ringback(false)   // another call may still be live: its audio must not carry our ringback
         sink.ended(p, EndReason.FAILED)
@@ -278,7 +284,9 @@ class CallTracker(private val link: LinkPort, private val sink: CallSink, privat
         pendingNumber = number
         pendingSub = sub
         sink.ringback(true)
-        link.send(T.CALL_DIAL, JSONObject().put("num", number).apply { sub?.let { put("sub", it) } }, expectReply = true)
+        // The dial is stamped with when it was sent (1.4.13): the hub refuses a dial older than
+        // 30 s instead of placing a call minutes late, after the user gave up (2026-12-08).
+        pendingDialId = link.send(T.CALL_DIAL, JSONObject().put("num", number).put("ts", System.currentTimeMillis()).apply { sub?.let { put("sub", it) } }, expectReply = true)
         sink.changed()
     }
 
@@ -298,6 +306,11 @@ class CallTracker(private val link: LinkPort, private val sink: CallSink, privat
             hungUp.hungUp(cid, info[local]?.num, now())
             locals.remove(cid); cids.remove(local); lastState.remove(cid); info.remove(local)
         } else if (pendingOutgoing == local) {
+            // The dial may still be on its way (held in a dead link's buffers): tell the Android
+            // phone to drop it, so it never places a call the user no longer wants (2026-12-08).
+            // The hub also refuses any dial older than 30 s, in case this cancel never arrives.
+            pendingDialId?.let { link.send(T.CALL_DIAL_CANCEL, JSONObject().put("dial", it)) }
+            pendingDialId = null
             pendingOutgoing = null
             cancelledDialAt = now()
             cancelledNumber = pendingNumber

@@ -33,10 +33,14 @@ private func hex(_ v: Any?) -> Data { Data(hex: v as! String)! }
         #expect(reader.pendingBytes == 0)
     }
 
-    @Test func zeroLengthIsRejected() {
+    @Test func zeroLengthResyncs() throws {
+        // A zero length no longer fails the stream (1.4.13): the reader hunts for the next record.
         var reader = RecordReader()
-        reader.append(Data([0, 0, 1]))
-        #expect(throws: FramingError.zeroLength) { try reader.next() }
+        let later = Record(.sealed, Data(repeating: 7, count: 30))
+        reader.append(Data([0, 0]))
+        #expect(try reader.next() == nil)   // too little to judge: waits for more bytes
+        reader.append(later.encoded())
+        #expect(try reader.next() == later)
     }
 
     @Test func maxBody() throws {
