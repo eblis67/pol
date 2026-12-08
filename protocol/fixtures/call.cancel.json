@@ -1,0 +1,9 @@
+{
+  "t": "call.cancel",
+  "dir": "client-to-phone",
+  "variants": {
+    "full": {
+      "dial": 12
+    }
+  }
+}

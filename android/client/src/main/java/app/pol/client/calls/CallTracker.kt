@@ -309,7 +309,7 @@ class CallTracker(private val link: LinkPort, private val sink: CallSink, privat
             // The dial may still be on its way (held in a dead link's buffers): tell the Android
             // phone to drop it, so it never places a call the user no longer wants (2026-12-08).
             // The hub also refuses any dial older than 30 s, in case this cancel never arrives.
-            pendingDialId?.let { link.send(T.CALL_DIAL_CANCEL, JSONObject().put("dial", it)) }
+            pendingDialId?.let { link.send(T.CALL_CANCEL, JSONObject().put("dial", it)) }
             pendingDialId = null
             pendingOutgoing = null
             cancelledDialAt = now()

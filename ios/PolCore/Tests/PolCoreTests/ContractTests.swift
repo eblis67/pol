@@ -23,7 +23,7 @@ final class ContractTests: XCTestCase {
         "calls.batch": c(CallsBatch.self), "call.state": c(CallInfo.self), "call.list": c(CallList.self),
         "call.answer": c(CallRef.self), "call.reject": c(CallRef.self), "call.end": c(CallRef.self), "call.take": c(CallRef.self),
         "call.hold": c(CallHold.self), "call.mute": c(CallMute.self), "call.dtmf": c(CallDtmf.self),
-        "call.dial": c(CallDial.self), "call.dialed": c(OkResult.self),
+        "call.dial": c(CallDial.self), "call.dialed": c(OkResult.self), "call.cancel": c(DialCancel.self),
         "call.respond": c(CallRespond.self), "call.responded": c(OkResult.self),
         "audio.start": c(AudioStart.self), "audio.stop": c(Empty.self), "audio.stats": c(AudioStats.self), "audio.set": c(AudioSet.self),
         "selftest": c(Empty.self), "selftest.result": c(SelftestResult.self),

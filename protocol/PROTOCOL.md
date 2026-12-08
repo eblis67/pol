@@ -202,7 +202,8 @@ numbers are as stored on the Android phone.
 | `call.hold` | C→P | `{cid, on}` |
 | `call.mute` | C→P | `{on}` |
 | `call.dtmf` | C→P | `{cid, d}` (`0-9 * #`) |
-| `call.dial` | C→P | `{num, sub?}` → `call.dialed` `{ok, err?}` |
+| `call.dial` | C→P | `{num, sub?, ts?}` → `call.dialed` `{ok, err?}` (`ts`: when the dial was sent, ms since the epoch; the Android phone refuses a dial older than 30 s instead of placing a call minutes late, after the user gave up — 2026-12-08) |
+| `call.cancel` | C→P | `{dial}`: end a dial attempt before it was placed — the Android phone remembers the request id and refuses that dial if it still arrives late |
 | `call.respond` | C→P | `{cid, text}` → `call.responded` `{ok, err?}`: decline the ringing call and text the caller `text` from the SIM the call arrived on (the panel's `quickReplies` feature, §5.4; refused while that switch is off). If the call is no longer ringing it is not ended — the text is still sent, so a reply chosen just after declining still reaches the caller |
 | `call.take` | C→P | `{cid}`: move the call's audio to this client (see §5.1) |
 | `audio.start` | P→C | `{codec: "opus"\|"pcmu", rate, ms, up, bitrate?}` (`bitrate`: what the Android phone encodes at; the client uses it for the uplink) |

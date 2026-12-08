@@ -596,7 +596,7 @@ class Hub(private val app: PolApp) : ConnectionListener {
             // request, so the dial op is refused if it still arrives late instead of placing a call the
             // user no longer wants. Entries are pruned (see pruneCancelledDials): a dial older than the
             // freshness window is refused as stale anyway.
-            T.CALL_DIAL_CANCEL -> {
+            T.CALL_CANCEL -> {
                 val dialId = m.b.optInt("dial", -1)
                 if (dialId >= 0) {
                     val now = System.currentTimeMillis()

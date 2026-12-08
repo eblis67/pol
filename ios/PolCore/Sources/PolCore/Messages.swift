@@ -43,7 +43,7 @@ public enum MsgType {
     public static let callAnswer = "call.answer", callReject = "call.reject", callEnd = "call.end"
     public static let callHold = "call.hold", callMute = "call.mute", callDtmf = "call.dtmf"
     public static let callDial = "call.dial", callDialed = "call.dialed", callTake = "call.take"
-    public static let callDialCancel = "call.dialCancel"
+    public static let callCancel = "call.cancel"
     public static let callRespond = "call.respond", callResponded = "call.responded"
     public static let audioStart = "audio.start", audioStop = "audio.stop", audioStats = "audio.stats", audioSet = "audio.set"
     public static let selftest = "selftest", selftestResult = "selftest.result"
@@ -404,7 +404,7 @@ public struct CallDtmf: Codable, Equatable, Sendable { public var cid: String; p
 /// The Android phone refuses a dial older than 30 s (1.4.13): a dial has no business arriving late — the
 /// user gives up and hangs up within seconds, yet the op used to be placed minutes late, on its own, after
 /// a dead link's buffers held it (2026-12-08).
-public struct CallDial: Codable, Equatable, Sendable { public var num: String; public var sub: Int?; public var ts: Int64; public init(num: String, sub: Int?, ts: Int64 = 0) { self.num = num; self.sub = sub; self.ts = ts } }
+public struct CallDial: Codable, Equatable, Sendable { public var num: String; public var sub: Int?; public var ts: Int64?; public init(num: String, sub: Int?, ts: Int64? = nil) { self.num = num; self.sub = sub; self.ts = ts } }
 /// End a dial attempt before it was placed: [dial] is the request id the dial was sent with. The Android
 /// phone remembers it and refuses that dial if it still arrives late.
 public struct DialCancel: Codable, Equatable, Sendable { public var dial: Int; public init(dial: Int) { self.dial = dial } }

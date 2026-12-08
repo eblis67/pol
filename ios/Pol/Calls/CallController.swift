@@ -842,7 +842,7 @@ extension CallController {
             // to drop it, so it never places a call the user no longer wants (2026-12-08: a dial placed
             // itself minutes late). The hub also refuses any dial older than 30 s, in case this cancel
             // never arrives — a link that is down swallows the cancel just as it swallowed the dial.
-            if let d = pendingDialId { model.link.send(MsgType.callDialCancel, DialCancel(dial: d)) }
+            if let d = pendingDialId { model.link.send(MsgType.callCancel, DialCancel(dial: d)) }
             pendingDialId = nil
             pendingOutgoing = nil
             cancelledDialAt = Date()
